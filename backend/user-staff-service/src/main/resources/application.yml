@@ -1,0 +1,58 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: user-staff-service
+  config:
+    import:
+      - optional:file:../../.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:file:.env[.properties]
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 6MB
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/user_db?TimeZone=UTC
+    username: ${USER_DB_USERNAME}
+    password: ${USER_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 2
+      connection-timeout: 10000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+app:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    internal-service-token: ${INTERNAL_SERVICE_TOKEN}
+    initial-admin-password: ${INITIAL_ADMIN_PASSWORD:}
+    access-token-ttl: PT15M
+    refresh-token-ttl: P7D
+    cccd-encryption-key-base64: ${CCCD_ENCRYPTION_KEY_BASE64}
+    cccd-hmac-secret: ${CCCD_HMAC_SECRET}
+  storage:
+    provider: ${STORAGE_PROVIDER:local}
+    cccd-temp-dir: ${CCCD_TEMP_DIR:./data/cccd-tmp}
+    cccd-temp-retention-days: 7
+    cccd-cleanup-cron: "0 0 * * * *"
+    uploads-dir: ${UPLOADS_DIR:./data/uploads}
+    selfie-retention-days: 90
+    selfie-cleanup-cron: "0 30 3 * * *"
+    cloudinary:
+      cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+      api-key: ${CLOUDINARY_API_KEY:}
+      api-secret: ${CLOUDINARY_API_SECRET:}
+      folder-prefix: homesos247

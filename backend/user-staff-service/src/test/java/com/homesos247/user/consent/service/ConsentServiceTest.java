@@ -1,0 +1,103 @@
+package com.homesos247.user.consent.service;
+
+import com.homesos247.common.enums.ConsentType;
+import com.homesos247.user.auth.entity.User;
+import com.homesos247.user.auth.repository.UserRepository;
+import com.homesos247.user.consent.dto.ConsentDtos.AcceptConsentRequest;
+import com.homesos247.user.consent.dto.ConsentDtos.ConsentResponse;
+import com.homesos247.user.consent.entity.UserConsent;
+import com.homesos247.user.consent.repository.UserConsentRepository;
+import com.homesos247.user.consent.service.impl.ConsentServiceImpl;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class ConsentServiceTest {
+
+    @Mock
+    private UserConsentRepository consentRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @InjectMocks
+    private ConsentServiceImpl consentService;
+
+    @Test
+    void acceptIsIdempotentForSamePolicyVersion() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder().id(userId).build();
+        UserConsent existing = UserConsent.builder()
+                .id(UUID.randomUUID())
+                .user(user)
+                .consentType(ConsentType.SELFIE)
+                .policyVersion("v2.4-2026")
+                .acceptedAt(Instant.now().minusSeconds(60))
+                .build();
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(consentRepository.findByUserIdAndConsentTypeAndRevokedAtIsNull(userId, ConsentType.SELFIE))
+                .thenReturn(List.of(existing));
+
+        ConsentResponse res = consentService.accept(userId, new AcceptConsentRequest(ConsentType.SELFIE, "v2.4-2026"));
+
+        assertEquals(existing.getId(), res.id());
+        assertTrue(res.active());
+        verify(consentRepository, never()).save(any());
+    }
+
+    @Test
+    void acceptNewPolicyVersionRevokesPreviousAndCreatesNew() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder().id(userId).build();
+        UserConsent oldConsent = UserConsent.builder()
+                .id(UUID.randomUUID())
+                .user(user)
+                .consentType(ConsentType.CCCD)
+                .policyVersion("v2.3-2026")
+                .acceptedAt(Instant.now().minusSeconds(3600))
+                .build();
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(consentRepository.findByUserIdAndConsentTypeAndRevokedAtIsNull(userId, ConsentType.CCCD))
+                .thenReturn(List.of(oldConsent));
+        when(consentRepository.save(any(UserConsent.class))).thenAnswer(inv -> {
+            UserConsent c = inv.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        ConsentResponse res = consentService.accept(userId, new AcceptConsentRequest(ConsentType.CCCD, "v2.4-2026"));
+
+        assertNotNull(oldConsent.getRevokedAt());
+        assertEquals("v2.4-2026", res.policyVersion());
+        assertTrue(res.active());
+        verify(consentRepository).saveAll(List.of(oldConsent));
+    }
+
+    @Test
+    void requireActiveConsentThrows428WhenMissing() {
+        UUID userId = UUID.randomUUID();
+        when(consentRepository.existsByUserIdAndConsentTypeAndRevokedAtIsNull(userId, ConsentType.SELFIE))
+                .thenReturn(false);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> consentService.requireActiveConsent(userId, ConsentType.SELFIE));
+
+        assertEquals(HttpStatus.PRECONDITION_REQUIRED, ex.getStatusCode());
+    }
+}
