@@ -1,0 +1,87 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: homesos-postgres
+    restart: unless-stopped
+    mem_limit: 384m
+    memswap_limit: 512m
+    shm_size: 128m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_root_pw}
+      TZ: Asia/Ho_Chi_Minh
+    # Tinh chỉnh Postgres cho giới hạn ~380 MB RAM (60 kết nối đủ cho cụm microservices)
+    command: >
+      postgres
+      -c shared_buffers=96MB
+      -c effective_cache_size=192MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=32MB
+      -c wal_buffers=4MB
+      -c max_connections=60
+      -c checkpoint_completion_target=0.9
+      -c log_min_duration_statement=500
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init-schemas.sql:/docker-entrypoint-initdb.d/01-init-schemas.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d user_db && pg_isready -U ${POSTGRES_USER:-postgres} -d ai_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - homesos-net
+
+  user-staff-service:
+    build:
+      context: ./backend
+      dockerfile: user-staff-service/Dockerfile
+    container_name: homesos-user-staff
+    restart: unless-stopped
+    mem_limit: 448m
+    memswap_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
+      SERVER_PORT: 8081
+      DB_HOST: postgres
+      DB_PORT: 5432
+      USER_DB_USERNAME: ${USER_DB_APP_USER:-user_staff_user}
+      USER_DB_PASSWORD: ${USER_DB_APP_PASSWORD:-change_me_user_staff_pw}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 10
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      CCCD_ENCRYPTION_KEY_BASE64: ${CCCD_ENCRYPTION_KEY_BASE64}
+      CCCD_HMAC_SECRET: ${CCCD_HMAC_SECRET}
+      CCCD_TEMP_DIR: /app/data/cccd-tmp
+      UPLOADS_DIR: /app/data/uploads
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - user_staff_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 35s
+    networks:
+      - homesos-net
+
+volumes:
+  pgdata:
+  user_staff_data:
+
+networks:
+  homesos-net:
+    driver: bridge

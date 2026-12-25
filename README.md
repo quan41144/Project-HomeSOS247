@@ -198,6 +198,21 @@ location /uploads/ {
 | `ai-assistant-service` | `8090` | Nội bộ Docker |
 | PostgreSQL 17 (`pgvector`) | `5432` | Nội bộ Docker |
 
+### Phân bổ RAM trên VPS 4 GB (Tổng < 2,5 GB)
+
+| Thành phần / Container | `mem_limit` | `memswap_limit` | Cấu hình tối ưu bộ nhớ |
+|---|---|---|---|
+| `homesos-postgres` (`pgvector:pg16` — 4 DB) | `384 MB` | `512 MB` | `shared_buffers=96MB`, `effective_cache_size=192MB`, `work_mem=4MB`, `max_connections=60` |
+| `homesos-user-staff` (`user-staff-service`) | `448 MB` | `512 MB` | `-Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC` + HikariCP `10` |
+| `homesos-commerce` (`commerce-service` — dự kiến) | `448 MB` | `512 MB` | Giống trên + HikariCP `maximum-pool-size=10` |
+| `homesos-payment` (`payment-service` — dự kiến) | `448 MB` | `512 MB` | Giống trên + HikariCP `maximum-pool-size=10` |
+| `homesos-gateway` (`api-gateway` — dự kiến) | `256 MB` | `384 MB` | WebFlux non-blocking (`-Xmx128m -XX:MaxMetaspaceSize=80m -Xss256k -XX:+UseSerialGC`) |
+| `homesos-ai` (`ai-assistant-service` — dự kiến) | `320 MB` | `384 MB` | 1 Uvicorn worker (`--workers 1`), không ONNX |
+| `homesos-nginx` (Reverse Proxy 80/443) | `64 MB` | `96 MB` | `nginx:1.27-alpine`, serve static `client-app/dist` |
+| **Tổng giới hạn toàn hệ thống (7 container)** | **2.368 MB (~2,31 GB)** | **—** | Đạt chuẩn `< 2,5 GB / 4 GB` (dư ~1,69 GB cho OS Linux, Docker Daemon & buffer) |
+
+> Hiện tại ở giai đoạn này đã bật 3 container nền tảng (`homesos-postgres`, `homesos-user-staff`, `homesos-nginx`) với tổng `mem_limit` là `896 MB`; các container dự kiến sẽ gắn dần theo lộ trình Sprint 3–6.
+
 ## 8. Quy ước phát triển
 
 - API dùng tiền tố `/api/v1/`, JSON `camelCase`, phân trang `?page=1&size=20`, tiền tệ `BIGINT` (VND), lưu DB `TIMESTAMPTZ` (UTC), nghiệp vụ tính theo `Asia/Ho_Chi_Minh`.
