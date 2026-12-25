@@ -1,0 +1,103 @@
+name: HomeSOS247 CI
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [main, staging]
+
+jobs:
+  java-junit5:
+    name: Backend Java (Gradle + JUnit 5)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            backend/gradle/wrapper/gradle-wrapper.properties
+            backend/**/*.gradle
+
+      - name: Run Gradle test
+        run: |
+          chmod +x gradlew
+          ./gradlew test --no-daemon
+
+  python-pytest:
+    name: AI Service (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check ai-assistant-service directory
+        id: check_ai
+        run: |
+          if [ -d "ai-assistant-service" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "ai-assistant-service chưa khởi tạo — skip pytest"
+          fi
+
+      - name: Setup Python 3.12
+        if: steps.check_ai.outputs.exists == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ai-assistant-service/requirements*.txt
+
+      - name: Install dependencies
+        if: steps.check_ai.outputs.exists == 'true'
+        working-directory: ai-assistant-service
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pytest
+
+      - name: Run pytest
+        if: steps.check_ai.outputs.exists == 'true'
+        working-directory: ai-assistant-service
+        run: pytest -v
+
+  client-app-build:
+    name: Frontend client-app (Mobile & Admin Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client-app
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: client-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Mobile target
+        env:
+          VITE_APP_TARGET: mobile
+          VITE_API_BASE_URL: https://staging.homesos247.vn
+        run: npm run build:mobile
+
+      - name: Build Admin target
+        env:
+          VITE_APP_TARGET: admin
+          VITE_API_BASE_URL: https://staging.homesos247.vn
+        run: npm run build:admin
