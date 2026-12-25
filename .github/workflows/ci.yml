@@ -93,11 +93,11 @@ jobs:
       - name: Build Mobile target
         env:
           VITE_APP_TARGET: mobile
-          VITE_API_BASE_URL: https://staging.homesos247.vn
+          VITE_API_BASE_URL: ""
         run: npm run build:mobile
 
       - name: Build Admin target
         env:
           VITE_APP_TARGET: admin
-          VITE_API_BASE_URL: https://staging.homesos247.vn
+          VITE_API_BASE_URL: ""
         run: npm run build:admin
