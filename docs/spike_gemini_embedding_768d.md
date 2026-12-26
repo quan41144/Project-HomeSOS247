@@ -1,6 +1,6 @@
 # Spike `gemini-embedding-001` 768 chiều (L2-normalized)
 
-- **Ngày chạy:** 26/12/2026
+- **Ngày chạy:** 27/12/2026
 - **Script:** `ai-assistant-service/scripts/spike_embedding.py`
 - **Model cấu hình:** `gemini-embedding-001`, `output_dimensionality=768`
 - **Model chat cấu hình:** `gemini-2.5-flash` (`GEMINI_MODEL`)
@@ -42,11 +42,35 @@ Kết quả thực tế:
 - Unit test `tests/test_gemini_client.py` mô phỏng 2 lần 429 rồi thành công: ghi nhận đúng 2 lần chờ (1s, 2s), `attempts = 3`, vector 768 chiều norm ~1; hết lượt retry thì raise lỗi; lỗi không phải 429 dừng ngay.
 - Chat endpoint `/api/v1/ai/chat` khi gọi Gemini bị 429 sẽ fallback sang thông báo mock an toàn thay vì lỗi 500.
 
-## Kết quả gọi API Gemini thật trong môi trường hiện tại
+## Kết quả gọi API Gemini thật (live)
 
-Đã chạy `AI_PROVIDER=gemini GEMINI_API_KEY=... python scripts/spike_embedding.py` với key người dùng cung cấp (qua biến môi trường, không nối vào lệnh lưu file).
+Chạy trực tiếp trên máy local bằng PowerShell (đã xóa `GOOGLE_GEMINI_BASE_URL`/`GEMINI_API_BASE_URL`, gọi thẳng `https://generativelanguage.googleapis.com`):
 
-- Môi trường chạy có biến `GOOGLE_GEMINI_BASE_URL` trỏ về proxy nội bộ (`http://127.0.0.1:<port>`).
-- SDK `google-genai` gọi endpoint embedding qua proxy này và nhận **HTTP 404 Not Found** (`404 page not found`), không phải 429.
-- Do đó chưa ghi nhận được vector live từ Google trong phiên này; lỗi 404 không thuộc diện retry của 429 nên script dừng ngay.
-- Kiểm chứng còn lại: viết mock unit test cho retry 429/normalize; khi triển khai ở môi trường không đi qua proxy trên (VPS/Docker có mạng ra Google APIs), chạy lại `python scripts/spike_embedding.py` để lấy số đo latency/vector thật.
+```powershell
+cd ai-assistant-service
+Remove-Item Env:GOOGLE_GEMINI_BASE_URL, Env:GEMINI_API_BASE_URL -ErrorAction SilentlyContinue
+$env:AI_PROVIDER = 'gemini'
+$env:GEMINI_API_KEY = '<key từ Google AI Studio>'
+python scripts/spike_embedding.py
+```
+
+Kết quả thực tế (`attempts=1`, không gặp 429):
+
+```json
+{
+  "provider": "gemini",
+  "model": "gemini-embedding-001",
+  "requestedDimensions": 768,
+  "actualDimensions": 768,
+  "l2Norm": 1.0,
+  "rawNorm": 0.592372458,
+  "attempts": 1,
+  "elapsedMs": 3643.22,
+  "normalized": true
+}
+```
+
+- Vector live dài đúng **768 chiều**, `rawNorm = 0.592372458`, sau chuẩn hóa L2 bằng `math.fsum`/`math.sqrt` đạt **1.0** (`normalized = true`).
+- Gọi trực tiếp endpoint Google thành công, không cần VPS; thời gian lần gọi đầu ~**3,64 giây** (gồm bắt tay TLS và gọi `embedContent`).
+- Trước khi chạy đã xác nhận `GET https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001` trả metadata hợp lệ (`embedContent` được hỗ trợ) khi không có biến proxy nội bộ.
+- Lưu ý bảo mật: chỉ truyền key qua biến môi trường của phiên terminal, không ghi vào source/log/tài liệu; key từng xuất hiện trong chat/screenshot nên được thu hồi và tạo lại sau khi hoàn tất kiểm chứng.
