@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg17
     container_name: homesos-postgres
     restart: unless-stopped
     mem_limit: 384m
@@ -9,6 +9,11 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_root_pw}
+      # Mật khẩu 4 role tách quyền — dùng cho script 01-init-schemas.sh lần khởi tạo đầu tiên
+      USER_DB_APP_PASSWORD: ${USER_DB_APP_PASSWORD:-change_me_user_staff_pw}
+      COMMERCE_DB_PASSWORD: ${COMMERCE_DB_PASSWORD:-change_me_commerce_pw}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-change_me_payment_pw}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:-change_me_ai_pw}
       TZ: Asia/Ho_Chi_Minh
     # Tinh chỉnh Postgres cho giới hạn ~380 MB RAM (60 kết nối đủ cho cụm microservices)
     command: >
@@ -25,13 +30,14 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./infra/postgres/init-schemas.sql:/docker-entrypoint-initdb.d/01-init-schemas.sql:ro
+      - ./infra/postgres/01-init-schemas.sh:/docker-entrypoint-initdb.d/01-init-schemas.sh:ro
+      - ./infra/postgres:/opt/homesos:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d user_db && pg_isready -U ${POSTGRES_USER:-postgres} -d ai_db"]
+      test: ["CMD-SHELL", "/bin/bash /opt/homesos/healthcheck.sh"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 20s
     networks:
       - homesos-net
 
@@ -75,6 +81,66 @@ services:
       timeout: 5s
       retries: 5
       start_period: 35s
+    networks:
+      - homesos-net
+
+  api-gateway:
+    build:
+      context: ./backend
+      dockerfile: api-gateway/Dockerfile
+    container_name: homesos-api-gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      USER_STAFF_SERVICE_URL: http://user-staff-service:8081
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+      JWT_SECRET: ${JWT_SECRET}
+      JAVA_TOOL_OPTIONS: "-Xmx96m -XX:MaxMetaspaceSize=80m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m -Xss256k -XX:+UseSerialGC"
+    mem_limit: 256m
+    memswap_limit: 384m
+    depends_on:
+      user-staff-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - homesos-net
+
+  ai-assistant-service:
+    build:
+      context: ./ai-assistant-service
+    container_name: homesos-ai
+    restart: unless-stopped
+    init: true
+    mem_limit: 320m
+    memswap_limit: 384m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      AI_DB_HOST: postgres
+      AI_DB_PORT: 5432
+      AI_DB_NAME: ${AI_DB:-ai_db}
+      AI_DB_USER: ${AI_DB_USER:-ai_user}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:-change_me_ai_pw}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+    ports:
+      - "127.0.0.1:8090:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     networks:
       - homesos-net
 

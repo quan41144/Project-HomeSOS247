@@ -1,0 +1,5 @@
+# Chống CRLF khi checkout trên Windows (script/sql mount vào Linux container)
+* text=auto eol=lf
+*.sh text eol=lf
+*.sql text eol=lf
+gradlew text eol=lf

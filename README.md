@@ -115,7 +115,7 @@ Các quyết định kiến trúc chi tiết (coarse-grained `commerce-service`,
 |---|---|
 | Backend Java | Java 21, Gradle Multi-Project, Spring Boot 4.1.x, Spring Cloud 2025.1.2+ (Gateway WebFlux), Spring Web, Spring Security, Spring Data JPA, Flyway, RestClient, Apache POI (streaming reader), JJWT, BCrypt |
 | AI service | Python 3.12, FastAPI, Uvicorn (`--workers 1`), Pydantic v2, `google-genai`, `httpx`, SQLAlchemy 2, `psycopg`, `pgvector` |
-| Dữ liệu | PostgreSQL 17 (`pgvector/pg17` — 4 DB/4 user tách quyền, `TIMESTAMPTZ`, `BIGINT` VND, `vector(768)`) |
+| Dữ liệu | PostgreSQL 17 (`pgvector/pgvector:pg17` — 4 DB/4 user tách quyền, `TIMESTAMPTZ`, `BIGINT` VND, `vector(768)`) |
 | Frontend & Mobile | React 19, Vite, Tailwind CSS, shadcn/ui, Capacitor Android (`.apk`, `@capacitor/push-notifications`), Axios, `react-markdown`, Recharts |
 | Hạ tầng & Kiểm thử | Docker Compose (`mem_limit`, Swap 4 GB), Nginx Reverse Proxy, Let's Encrypt SSL, GitHub Actions, `pg_dump`/`pg_restore`, JUnit 5, Mockito, Testcontainers, `pytest`, k6, `adb` |
 
@@ -123,19 +123,23 @@ Các quyết định kiến trúc chi tiết (coarse-grained `commerce-service`,
 
 ```text
 HomeSOS247/
-├── contracts/                  # Enum, wards Hà Nội, error-codes, format SSE
+├── contracts/                  # (dự kiến) Enum, wards Hà Nội, error-codes, format SSE
 ├── backend/                    # Gradle Multi-Project (Java 21)
 │   ├── common-lib/             # ApiResponse, TimeSlotUtils, ImageSanitizer, X-Internal-Token
 │   ├── api-gateway/            # :8080
 │   ├── user-staff-service/     # :8081 -> user_db
-│   ├── commerce-service/       # :8082 -> commerce_db
-│   └── payment-service/        # :8083 -> payment_db
-├── ai-assistant-service/       # :8090 -> ai_db (Python FastAPI)
+│   ├── commerce-service/       # (dự kiến) :8082 -> commerce_db
+│   └── payment-service/        # (dự kiến) :8083 -> payment_db
+├── ai-assistant-service/       # :8090 -> ai_db (Python FastAPI skeleton + pytest)
 ├── client-app/                 # React + shadcn/ui + Capacitor Android
-├── infra/                      # init-schemas.sql, backup.sh, deploy.sh, nginx/default.conf
-├── .github/workflows/          # CI: JUnit 5, pytest, build client-app
-├── docs/                       # Tai_lieu_dac_ta.md (v2.4), Danh_sach_task.xlsx, adr/, mau_bang_gia.xlsx
+├── infra/
+│   ├── postgres/               # 01-init-schemas.sh + init-schemas.sql (4 DB/4 role + pgvector)
+│   ├── scripts/                # verify-databases.sh (health, role isolation, pgvector)
+│   └── nginx/nginx.conf        # Reverse proxy 80/443
+├── .github/workflows/          # CI: JUnit 5, pytest, build client-app, verify 4 DB
+├── docs/                       # Tai_lieu_dac_ta.md (v2.4), Danh_sach_task.xlsx, mau_bang_gia.xlsx (adr/ dự kiến)
 ├── docker-compose.yml
+├── docker-compose.prod.yml     # Overlay production: chỉ mở cổng 80/443
 └── README.md
 ```
 
@@ -152,11 +156,22 @@ cp .env.example .env
 # Cấu hình 4 DB user, INITIAL_ADMIN_PASSWORD, JWT_SECRET (>=32 byte), CCCD keys, INTERNAL_SERVICE_TOKEN, GEMINI_API_KEY, AI_PROVIDER=mock, FCM & webhook VietQR
 docker compose --env-file .env up --build -d
 
+# Kiểm chứng 4 DB/4 role tách quyền + pgvector (tự chờ Postgres healthy)
+bash infra/scripts/verify-databases.sh
+
+# Xem log / reset volume local (xoá dữ liệu, init-schemas.sql chạy lại từ đầu)
+docker compose ps
+docker compose down -v
+# Lưu ý: volume tạo bởi Postgres 16 không dùng được với pg17 — phải down -v khi nâng cấp từ pg16
+
 # Frontend dev & build Android APK (trỏ VITE_API_BASE_URL về HTTPS VPS)
 cd client-app && npm install && npm run dev
 npm run build && npx cap sync android
 cd android && ./gradlew assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+> Mật khẩu 4 role nằm trong `.env` (`USER_DB_APP_PASSWORD`, `COMMERCE_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `AI_DB_PASSWORD`) và được `infra/postgres/01-init-schemas.sh` truyền vào `psql` (không hard-code trong SQL). Khi đổi mật khẩu trên volume đã tồn tại, chạy lại:
+> `docker compose exec -T postgres bash /docker-entrypoint-initdb.d/01-init-schemas.sh`
 
 ### Cấu hình Nginx Production (`/api/v1/ai/`, `/uploads/**`, `/internal-auth-media`)
 
@@ -202,16 +217,16 @@ location /uploads/ {
 
 | Thành phần / Container | `mem_limit` | `memswap_limit` | Cấu hình tối ưu bộ nhớ |
 |---|---|---|---|
-| `homesos-postgres` (`pgvector:pg16` — 4 DB) | `384 MB` | `512 MB` | `shared_buffers=96MB`, `effective_cache_size=192MB`, `work_mem=4MB`, `max_connections=60` |
+| `homesos-postgres` (`pgvector:pg17` — 4 DB) | `384 MB` | `512 MB` | `shared_buffers=96MB`, `effective_cache_size=192MB`, `work_mem=4MB`, `max_connections=60` |
 | `homesos-user-staff` (`user-staff-service`) | `448 MB` | `512 MB` | `-Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC` + HikariCP `10` |
 | `homesos-commerce` (`commerce-service` — dự kiến) | `448 MB` | `512 MB` | Giống trên + HikariCP `maximum-pool-size=10` |
 | `homesos-payment` (`payment-service` — dự kiến) | `448 MB` | `512 MB` | Giống trên + HikariCP `maximum-pool-size=10` |
-| `homesos-gateway` (`api-gateway` — dự kiến) | `256 MB` | `384 MB` | WebFlux non-blocking (`-Xmx128m -XX:MaxMetaspaceSize=80m -Xss256k -XX:+UseSerialGC`) |
-| `homesos-ai` (`ai-assistant-service` — dự kiến) | `320 MB` | `384 MB` | 1 Uvicorn worker (`--workers 1`), không ONNX |
+| `homesos-gateway` (`api-gateway`) | `256 MB` | `384 MB` | WebFlux non-blocking (`-Xmx96m -XX:MaxMetaspaceSize=80m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m -Xss256k -XX:+UseSerialGC`) |
+| `homesos-ai` (`ai-assistant-service` — skeleton) | `320 MB` | `384 MB` | 1 Uvicorn worker (`--workers 1`), không ONNX |
 | `homesos-nginx` (Reverse Proxy 80/443) | `64 MB` | `96 MB` | `nginx:1.27-alpine`, serve static `client-app/dist` |
 | **Tổng giới hạn toàn hệ thống (7 container)** | **2.368 MB (~2,31 GB)** | **—** | Đạt chuẩn `< 2,5 GB / 4 GB` (dư ~1,69 GB cho OS Linux, Docker Daemon & buffer) |
 
-> Hiện tại ở giai đoạn này đã bật 3 container nền tảng (`homesos-postgres`, `homesos-user-staff`, `homesos-nginx`) với tổng `mem_limit` là `896 MB`; các container dự kiến sẽ gắn dần theo lộ trình Sprint 3–6.
+> Hiện tại base compose bật 4 container (`homesos-postgres`, `homesos-user-staff`, `homesos-api-gateway`, `homesos-ai`) = **1.408 MB**; bật thêm production overlay `homesos-nginx` = **1.472 MB**. Hai service `commerce`/`payment` dự kiến gắn theo Sprint 3–5, tổng toàn hệ thống **2.368 MB** vẫn dưới ngưỡng 2,5 GB.
 
 ## 8. Quy ước phát triển
 
