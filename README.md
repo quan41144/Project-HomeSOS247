@@ -125,18 +125,18 @@ Các quyết định kiến trúc chi tiết (coarse-grained `commerce-service`,
 HomeSOS247/
 ├── contracts/                  # (dự kiến) Enum, wards Hà Nội, error-codes, format SSE
 ├── backend/                    # Gradle Multi-Project (Java 21)
-│   ├── common-lib/             # ApiResponse, TimeSlotUtils, ImageSanitizer, X-Internal-Token
-│   ├── api-gateway/            # :8080
+│   ├── common-lib/             # ApiResponse, PageResponse, ErrorCode, GlobalExceptionHandler, TimeSlotUtils, ImageSanitizer, X-Internal-Token, TraceIdFilter
+│   ├── api-gateway/            # :8080 (JWT, CORS, traceId, SSE, chặn /internal/**)
 │   ├── user-staff-service/     # :8081 -> user_db
-│   ├── commerce-service/       # (dự kiến) :8082 -> commerce_db
-│   └── payment-service/        # (dự kiến) :8083 -> payment_db
-├── ai-assistant-service/       # :8090 -> ai_db (Python FastAPI skeleton + pytest)
+│   ├── commerce-service/       # :8082 -> commerce_db (skeleton + Flyway baseline)
+│   └── payment-service/        # :8083 -> payment_db (skeleton + Flyway baseline)
+├── ai-assistant-service/       # :8090 -> ai_db (FastAPI skeleton, google-genai, spike embedding 768d)
 ├── client-app/                 # React + shadcn/ui + Capacitor Android
 ├── infra/
 │   ├── postgres/               # 01-init-schemas.sh + init-schemas.sql (4 DB/4 role + pgvector)
-│   ├── scripts/                # verify-databases.sh (health, role isolation, pgvector)
-│   └── nginx/nginx.conf        # Reverse proxy 80/443
-├── .github/workflows/          # CI: JUnit 5, pytest, build client-app, verify 4 DB
+│   ├── scripts/                # verify-databases.sh, smoke-services.sh
+│   └── nginx/nginx.conf        # Reverse proxy 80/443, SSE off-buffer /api/v1/ai/
+├── .github/workflows/          # CI: JUnit 5, pytest, build client-app, verify 4 DB, smoke 5 services
 ├── docs/                       # Tai_lieu_dac_ta.md (v2.4), Danh_sach_task.xlsx, mau_bang_gia.xlsx (adr/ dự kiến)
 ├── docker-compose.yml
 ├── docker-compose.prod.yml     # Overlay production: chỉ mở cổng 80/443
@@ -158,6 +158,9 @@ docker compose --env-file .env up --build -d
 
 # Kiểm chứng 4 DB/4 role tách quyền + pgvector (tự chờ Postgres healthy)
 bash infra/scripts/verify-databases.sh
+
+# Smoke test 5 dịch vụ qua Gateway (bypass, CORS, JWT, SSE)
+bash infra/scripts/smoke-services.sh
 
 # Xem log / reset volume local (xoá dữ liệu, init-schemas.sql chạy lại từ đầu)
 docker compose ps
@@ -181,10 +184,17 @@ location ^~ /internal/ {
 }
 
 location /api/v1/ai/ {
-    proxy_pass http://api-gateway:8080;
+    proxy_pass http://api_gateway;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header X-Internal-Token "";
+    proxy_set_header X-User-Id "";
+    proxy_set_header X-User-Role "";
     proxy_buffering off;
+    proxy_request_buffering off;
     proxy_cache off;
     proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
 }
 
 location = /internal-auth-media {
@@ -218,15 +228,15 @@ location /uploads/ {
 | Thành phần / Container | `mem_limit` | `memswap_limit` | Cấu hình tối ưu bộ nhớ |
 |---|---|---|---|
 | `homesos-postgres` (`pgvector:pg17` — 4 DB) | `384 MB` | `512 MB` | `shared_buffers=96MB`, `effective_cache_size=192MB`, `work_mem=4MB`, `max_connections=60` |
-| `homesos-user-staff` (`user-staff-service`) | `448 MB` | `512 MB` | `-Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC` + HikariCP `10` |
-| `homesos-commerce` (`commerce-service` — dự kiến) | `448 MB` | `512 MB` | Giống trên + HikariCP `maximum-pool-size=10` |
-| `homesos-payment` (`payment-service` — dự kiến) | `448 MB` | `512 MB` | Giống trên + HikariCP `maximum-pool-size=10` |
+| `homesos-user-staff` (`user-staff-service`) | `448 MB` | `512 MB` | `-Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC` + HikariCP `5` |
+| `homesos-commerce` (`commerce-service`) | `448 MB` | `512 MB` | Cùng cờ JVM + HikariCP `5` |
+| `homesos-payment` (`payment-service`) | `448 MB` | `512 MB` | Cùng cờ JVM + HikariCP `5` |
 | `homesos-gateway` (`api-gateway`) | `256 MB` | `384 MB` | WebFlux non-blocking (`-Xmx96m -XX:MaxMetaspaceSize=80m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m -Xss256k -XX:+UseSerialGC`) |
-| `homesos-ai` (`ai-assistant-service` — skeleton) | `320 MB` | `384 MB` | 1 Uvicorn worker (`--workers 1`), không ONNX |
+| `homesos-ai` (`ai-assistant-service`) | `320 MB` | `384 MB` | 1 Uvicorn worker (`--workers 1`), không ONNX |
 | `homesos-nginx` (Reverse Proxy 80/443) | `64 MB` | `96 MB` | `nginx:1.27-alpine`, serve static `client-app/dist` |
 | **Tổng giới hạn toàn hệ thống (7 container)** | **2.368 MB (~2,31 GB)** | **—** | Đạt chuẩn `< 2,5 GB / 4 GB` (dư ~1,69 GB cho OS Linux, Docker Daemon & buffer) |
 
-> Hiện tại base compose bật 4 container (`homesos-postgres`, `homesos-user-staff`, `homesos-api-gateway`, `homesos-ai`) = **1.408 MB**; bật thêm production overlay `homesos-nginx` = **1.472 MB**. Hai service `commerce`/`payment` dự kiến gắn theo Sprint 3–5, tổng toàn hệ thống **2.368 MB** vẫn dưới ngưỡng 2,5 GB.
+> Base compose hiện đã bật đủ 6 container (`postgres`, `user-staff`, `commerce`, `payment`, `gateway`, `ai`) = **2.304 MB**; bật thêm production overlay `homesos-nginx` = **2.368 MB**. Production overlay reset toàn bộ port nội bộ, chỉ Nginx mở `80/443`.
 
 ## 8. Quy ước phát triển
 
@@ -255,7 +265,14 @@ location /uploads/ {
 cd backend && ./gradlew test
 cd ai-assistant-service && pytest
 cd client-app && npm run build && npx cap sync android
+# Sau khi docker compose up -d:
+bash infra/scripts/smoke-services.sh
 ```
+
+- `common-lib`: JUnit 5 cho `TimeSlotUtils` (UTC+7 qua 00:00), `ImageSanitizer` (<=5 MB, <=4000x4000, EXIF/Orientation, Semaphore 2 luồng), `InternalTokenAuthFilter`, `GlobalExceptionHandler`, `TraceIdFilter`.
+- `api-gateway`: JUnit 5 cho JWT/spoof header, chặn `/internal/**`, `TraceIdWebFilter`, CORS preflight, SSE header không đệm.
+- `ai-assistant-service`: `pytest` cho token guard, SSE chat, `sync-catalog` skeleton, L2-normalize 768d, retry 429; spike `gemini-embedding-001`:
+  `python scripts/spike_embedding.py` (live Gemini) hoặc `--mock` (offline, không gọi API).
 
 ## 10. Bảo mật và quyền riêng tư
 

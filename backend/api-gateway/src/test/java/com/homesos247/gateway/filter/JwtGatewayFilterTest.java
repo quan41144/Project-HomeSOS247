@@ -227,6 +227,51 @@ class JwtGatewayFilterTest {
     }
 
     @Test
+    void protectedNewServiceRoutes_withoutAuthorization_return401() {
+        for (String path : new String[]{
+                "/api/v1/ai/chat",
+                "/api/v1/catalog/services",
+                "/api/v1/cart/items",
+                "/api/v1/orders",
+                "/api/v1/wallets/me",
+                "/api/v1/payments/checkout",
+                "/api/v1/vietqr/generate",
+                "/api/v1/revenue/summary"
+        }) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
+            StepVerifier.create(jwtFilter.filter(exchange, ex -> Mono.empty())).verifyComplete();
+            assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode(), "path=" + path);
+        }
+    }
+
+    @Test
+    void protectedAiRoute_validToken_forwardsInternalTokenAndRealIdentity() {
+        String token = Jwts.builder()
+                .subject("customer-uuid")
+                .claim("role", "CUSTOMER")
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(signingKey)
+                .compact();
+
+        MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/ai/chat")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .header("X-User-Id", "spoofed")
+                .header("X-User-Role", "ADMIN")
+                .header("X-Internal-Token", "spoofed")
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+        StepVerifier.create(jwtFilter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        })).verifyComplete();
+
+        assertEquals("customer-uuid", captured.get().getRequest().getHeaders().getFirst("X-User-Id"));
+        assertEquals("CUSTOMER", captured.get().getRequest().getHeaders().getFirst("X-User-Role"));
+        assertEquals(INTERNAL_TOKEN, captured.get().getRequest().getHeaders().getFirst("X-Internal-Token"));
+    }
+
+    @Test
     void internalPath_blockedByWebFilter_returns403Json() {
         MockServerHttpRequest request = MockServerHttpRequest.get("/internal/users/123").build();
         MockServerWebExchange exchange = MockServerWebExchange.from(request);

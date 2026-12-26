@@ -5,6 +5,12 @@ services:
   user-staff-service:
     ports: !reset []
 
+  commerce-service:
+    ports: !reset []
+
+  payment-service:
+    ports: !reset []
+
   api-gateway:
     ports: !reset []
 
@@ -19,6 +25,12 @@ services:
     memswap_limit: 96m
     depends_on:
       user-staff-service:
+        condition: service_healthy
+      commerce-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      ai-assistant-service:
         condition: service_healthy
       api-gateway:
         condition: service_healthy

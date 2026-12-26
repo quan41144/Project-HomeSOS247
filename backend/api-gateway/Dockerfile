@@ -7,6 +7,8 @@ COPY gradle ./gradle
 COPY common-lib/build.gradle ./common-lib/build.gradle
 COPY user-staff-service/build.gradle ./user-staff-service/build.gradle
 COPY api-gateway/build.gradle ./api-gateway/build.gradle
+COPY commerce-service/build.gradle ./commerce-service/build.gradle
+COPY payment-service/build.gradle ./payment-service/build.gradle
 COPY api-gateway/src ./api-gateway/src
 
 RUN --mount=type=cache,target=/root/.gradle \
