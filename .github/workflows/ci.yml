@@ -131,6 +131,7 @@ jobs:
       INITIAL_ADMIN_PASSWORD: SmokeAdmin@12345
       CCCD_ENCRYPTION_KEY_BASE64: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
       CCCD_HMAC_SECRET: ci-smoke-hmac-secret-key-at-least-32-bytes-long
+      STORAGE_PROVIDER: local
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
