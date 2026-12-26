@@ -2,6 +2,6 @@ rootProject.name = 'homesos247-backend'
 
 include 'common-lib'
 include 'user-staff-service'
-// include 'api-gateway'
+include 'api-gateway'
 // include 'commerce-service'
 // include 'payment-service'

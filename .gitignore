@@ -14,3 +14,9 @@ out/
 
 # Local temporary storage (CCCD encrypted temp files)
 data/
+
+# Python (ai-assistant-service)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

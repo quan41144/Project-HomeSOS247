@@ -5,6 +5,12 @@ services:
   user-staff-service:
     ports: !reset []
 
+  api-gateway:
+    ports: !reset []
+
+  ai-assistant-service:
+    ports: !reset []
+
   nginx:
     image: nginx:1.27-alpine
     container_name: homesos-nginx
@@ -13,6 +19,8 @@ services:
     memswap_limit: 96m
     depends_on:
       user-staff-service:
+        condition: service_healthy
+      api-gateway:
         condition: service_healthy
     ports:
       - "80:80"
