@@ -20,3 +20,6 @@ def test_defaults_safe_for_local() -> None:
     assert settings.ai_provider == "mock"
     assert settings.ai_db_name == "ai_db"
     assert settings.ai_db_user == "ai_user"
+    assert settings.gemini_model == "gemini-2.5-flash"
+    assert settings.gemini_embedding_model == "gemini-embedding-001"
+    assert settings.gemini_embedding_dimensions == 768

@@ -3,8 +3,13 @@ WORKDIR /workspace
 
 COPY gradlew settings.gradle build.gradle ./
 COPY gradle ./gradle
-COPY common-lib ./common-lib
-COPY user-staff-service ./user-staff-service
+COPY common-lib/build.gradle ./common-lib/build.gradle
+COPY user-staff-service/build.gradle ./user-staff-service/build.gradle
+COPY api-gateway/build.gradle ./api-gateway/build.gradle
+COPY commerce-service/build.gradle ./commerce-service/build.gradle
+COPY payment-service/build.gradle ./payment-service/build.gradle
+COPY common-lib/src ./common-lib/src
+COPY user-staff-service/src ./user-staff-service/src
 
 RUN --mount=type=cache,target=/root/.gradle \
     chmod +x gradlew \

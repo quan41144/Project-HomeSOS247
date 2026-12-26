@@ -46,6 +46,25 @@ class InternalTokenAuthFilterTest {
     }
 
     @Test
+    void rejectsRequestWithWrongInternalToken() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/privacy/me");
+        request.addHeader("X-Internal-Token", "wrong-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(403, response.getStatus());
+        assertTrue(response.getContentAsString().contains("FORBIDDEN_BYPASS"));
+        assertNull(chain.getRequest());
+    }
+
+    @Test
+    void rejectsConstructionWithBlankToken() {
+        assertThrows(IllegalArgumentException.class, () -> new InternalTokenAuthFilter(" "));
+    }
+
+    @Test
     void populatesAuthenticationWhenValidHeadersProvided() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/auth/me");
         request.addHeader("X-Internal-Token", SECRET);

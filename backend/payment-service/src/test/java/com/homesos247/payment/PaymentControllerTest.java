@@ -1,0 +1,62 @@
+package com.homesos247.payment;
+
+import com.homesos247.common.security.InternalTokenAuthFilter;
+import com.homesos247.common.web.GlobalExceptionHandler;
+import com.homesos247.payment.web.InternalPaymentController;
+import com.homesos247.payment.web.PaymentController;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class PaymentControllerTest {
+
+    private static final String INTERNAL_TOKEN = "test-internal-token-value";
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders
+                .standaloneSetup(new PaymentController(), new InternalPaymentController())
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .addFilters(new InternalTokenAuthFilter(INTERNAL_TOKEN))
+                .build();
+    }
+
+    @Test
+    void paymentEndpointWithoutInternalTokenReturns403Bypass() throws Exception {
+        mockMvc.perform(get("/api/v1/payments/ping"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN_BYPASS"));
+    }
+
+    @Test
+    void paymentEndpointWithTokenAndIdentityReturnsApiResponse() throws Exception {
+        mockMvc.perform(get("/api/v1/payments/ping")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", "staff-1")
+                        .header("X-User-Role", "STAFF"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.service").value("payment-service"))
+                .andExpect(jsonPath("$.data.userId").value("staff-1"))
+                .andExpect(jsonPath("$.data.role").value("STAFF"));
+    }
+
+    @Test
+    void internalPingRequiresInternalToken() throws Exception {
+        mockMvc.perform(get("/internal/payments/ping"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN_BYPASS"));
+
+        mockMvc.perform(get("/internal/payments/ping")
+                        .header("X-Internal-Token", INTERNAL_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+}

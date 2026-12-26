@@ -12,12 +12,20 @@ dependencyManagement {
 dependencies {
     compileOnly 'jakarta.servlet:jakarta.servlet-api'
     compileOnly 'org.springframework:spring-web'
+    compileOnly 'org.springframework:spring-webmvc'
+    compileOnly 'org.springframework:spring-tx'
     compileOnly 'org.springframework.security:spring-security-core'
     compileOnly 'org.springframework.security:spring-security-web'
+    compileOnly 'org.slf4j:slf4j-api'
 
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation 'org.springframework:spring-test'
+    testImplementation 'org.springframework:spring-webmvc'
+    testImplementation 'org.springframework:spring-tx'
     testImplementation 'jakarta.servlet:jakarta.servlet-api'
+    testImplementation 'org.springframework.security:spring-security-core'
     testImplementation 'org.springframework.security:spring-security-web'
+    testImplementation 'org.slf4j:slf4j-api'
+    testImplementation 'ch.qos.logback:logback-classic'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

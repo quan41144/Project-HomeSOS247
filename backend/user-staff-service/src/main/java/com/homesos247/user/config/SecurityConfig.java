@@ -1,6 +1,8 @@
 package com.homesos247.user.config;
 
 import com.homesos247.common.security.InternalTokenAuthFilter;
+import com.homesos247.common.security.SecurityErrorResponseWriter;
+import com.homesos247.common.security.TraceIdFilter;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -37,6 +39,14 @@ public class SecurityConfig {
     }
 
     @Bean
+    public FilterRegistrationBean<TraceIdFilter> traceIdFilterRegistration() {
+        FilterRegistrationBean<TraceIdFilter> registration = new FilterRegistrationBean<>(new TraceIdFilter());
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE);
+        registration.addUrlPatterns("/*");
+        return registration;
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             InternalTokenAuthFilter internalTokenAuthFilter) throws Exception {
@@ -56,6 +66,11 @@ public class SecurityConfig {
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authException) ->
+                                SecurityErrorResponseWriter.writeUnauthorized(response))
+                        .accessDeniedHandler((request, response, accessDeniedException) ->
+                                SecurityErrorResponseWriter.writeForbidden(response)))
                 .addFilterBefore(internalTokenAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

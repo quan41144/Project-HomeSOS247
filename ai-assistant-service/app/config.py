@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     app_env: str = "local"
     ai_provider: str = "mock"
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_embedding_dimensions: int = 768
+    gemini_max_retries: int = 4
+    gemini_retry_base_seconds: float = 1.0
 
     ai_db_host: str = "postgres"
     ai_db_port: int = 5432

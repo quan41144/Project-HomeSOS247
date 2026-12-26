@@ -84,6 +84,70 @@ services:
     networks:
       - homesos-net
 
+  commerce-service:
+    build:
+      context: ./backend
+      dockerfile: commerce-service/Dockerfile
+    container_name: homesos-commerce
+    restart: unless-stopped
+    mem_limit: 448m
+    memswap_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
+      SERVER_PORT: 8082
+      DB_HOST: postgres
+      DB_PORT: 5432
+      COMMERCE_DB: ${COMMERCE_DB:-commerce_db}
+      COMMERCE_DB_USER: ${COMMERCE_DB_USER:-commerce_user}
+      COMMERCE_DB_PASSWORD: ${COMMERCE_DB_PASSWORD:-change_me_commerce_pw}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 5
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 35s
+    networks:
+      - homesos-net
+
+  payment-service:
+    build:
+      context: ./backend
+      dockerfile: payment-service/Dockerfile
+    container_name: homesos-payment
+    restart: unless-stopped
+    mem_limit: 448m
+    memswap_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
+      SERVER_PORT: 8083
+      DB_HOST: postgres
+      DB_PORT: 5432
+      PAYMENT_DB: ${PAYMENT_DB:-payment_db}
+      PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_user}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-change_me_payment_pw}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 5
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+    ports:
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 35s
+    networks:
+      - homesos-net
+
   api-gateway:
     build:
       context: ./backend
@@ -95,13 +159,23 @@ services:
     environment:
       SERVER_PORT: 8080
       USER_STAFF_SERVICE_URL: http://user-staff-service:8081
+      COMMERCE_SERVICE_URL: http://commerce-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8083
+      AI_SERVICE_URL: http://ai-assistant-service:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
       JWT_SECRET: ${JWT_SECRET}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,capacitor://localhost,https://localhost}
       JAVA_TOOL_OPTIONS: "-Xmx96m -XX:MaxMetaspaceSize=80m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m -Xss256k -XX:+UseSerialGC"
     mem_limit: 256m
     memswap_limit: 384m
     depends_on:
       user-staff-service:
+        condition: service_healthy
+      commerce-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      ai-assistant-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
@@ -132,6 +206,9 @@ services:
       AI_DB_PASSWORD: ${AI_DB_PASSWORD:-change_me_ai_pw}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      GEMINI_EMBEDDING_DIMENSIONS: ${GEMINI_EMBEDDING_DIMENSIONS:-768}
       AI_PROVIDER: ${AI_PROVIDER:-mock}
     ports:
       - "127.0.0.1:8090:8090"
