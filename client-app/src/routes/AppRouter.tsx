@@ -1,10 +1,12 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { APP_TARGET } from '@/config/env';
-import { useAuth } from '@/contexts/AuthContext';
-import { ProtectedRoute, getHomePathByRole } from './ProtectedRoute';
+import { useAuth } from '@/hooks/useAuth';
+import { getHomePathByRole } from '@/lib/routes';
+import { ProtectedRoute } from './ProtectedRoute';
 import { CustomerLayout } from '@/layouts/CustomerLayout';
 import { StaffLayout } from '@/layouts/StaffLayout';
 import { AdminLayout } from '@/layouts/AdminLayout';
+import { FeaturePlaceholder } from '@/components/layout/FeaturePlaceholder';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { RegisterPage } from '@/pages/auth/RegisterPage';
 import { VerifyEmailPage } from '@/pages/auth/VerifyEmailPage';
@@ -19,17 +21,6 @@ import { StaffProfileSetupPage } from '@/pages/staff/StaffProfileSetupPage';
 import { StaffOnboardingGuard } from './StaffOnboardingGuard';
 import { AdminStaffPage } from '@/pages/admin/AdminStaffPage';
 import { AdminSessionsPage } from '@/pages/admin/AdminSessionsPage';
-
-function PlaceholderView({ title }: { title: string }) {
-  return (
-    <div className="p-4">
-      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600">
-        <p className="font-semibold text-slate-900">{title}</p>
-        <p className="mt-1 text-xs text-slate-500">Sẽ lắp ở Sprint tiếp theo</p>
-      </div>
-    </div>
-  );
-}
 
 function RootRedirect() {
   const { user, isLoading } = useAuth();
@@ -70,7 +61,15 @@ export function AppRouter() {
               <Route element={<StaffOnboardingGuard />}>
                 <Route path="/staff" element={<StaffLayout />}>
                   <Route index element={<StaffShiftsPage />} />
-                  <Route path="checkin" element={<PlaceholderView title="Check-in ca trực Selfie" />} />
+                  <Route
+                    path="checkin"
+                    element={
+                      <FeaturePlaceholder
+                        title="Check-in ca trực"
+                        description="Check-in Selfie đầu ca và GPS một lần khi tới cửa sẽ được lắp ở sprint vận hành hiện trường."
+                      />
+                    }
+                  />
                   <Route path="consents" element={<ConsentsPage />} />
                   <Route path="consents/history" element={<ConsentHistoryPage />} />
                   <Route path="account" element={<AccountPage />} />
@@ -85,9 +84,6 @@ export function AppRouter() {
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<Navigate to="/admin/staff" replace />} />
               <Route path="staff" element={<AdminStaffPage />} />
-              <Route path="kyc" element={<PlaceholderView title="Duyệt hồ sơ CCCD" />} />
-              <Route path="zones" element={<PlaceholderView title="Quản lý khu vực Hà Nội" />} />
-              <Route path="shifts" element={<PlaceholderView title="Quản lý ca trực 24/7" />} />
               <Route path="sessions" element={<AdminSessionsPage />} />
             </Route>
           </Route>

@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Loader2, MailCheck } from 'lucide-react';
+import { Loader2, MailCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
 import { authApi } from '@/services/authApi';
+import { MobileHeader } from '@/components/layout/MobileHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+
+const FIELD_LABEL_CLASS = 'text-xs font-semibold text-slate-700';
 
 export function VerifyEmailPage() {
   const navigate = useNavigate();
@@ -90,53 +93,47 @@ export function VerifyEmailPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-slate-200/70">
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 shadow-sm">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-4 pt-[env(safe-area-inset-top)]">
-          <Link
-            to="/login"
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-900"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
-          <h1 className="text-base font-bold text-slate-900">Xác minh email</h1>
-        </header>
+    <div className="min-h-[100dvh] bg-slate-100 sm:px-4 sm:py-6">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 shadow-sm sm:min-h-0 sm:rounded-[28px] sm:border sm:border-slate-200/80 sm:shadow-xl">
+        <MobileHeader backTo="/login" backLabel="Quay lại đăng nhập" title="Xác minh email" />
 
-        <main className="flex-1 px-4 pt-6 pb-8">
-          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-[13px] text-blue-800">
+        <main className="flex-1 px-4 pt-5 pb-8">
+          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
             <MailCheck className="mt-0.5 h-5 w-5 shrink-0" />
-            <p>
+            <p className="leading-relaxed">
               Chúng tôi đã gửi mã xác minh gồm 6 chữ số (hiệu lực 10 phút) tới email bạn dùng để đăng ký.
               Mỗi tài khoản cần xác minh email thay cho SMS OTP trước khi đăng nhập.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="verify-email" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="verify-email" className={FIELD_LABEL_CLASS}>
                   Email đã đăng ký <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="verify-email"
                   type="email"
                   placeholder="khoi.tran@example.com"
-                  className="h-[42px] rounded-[10px] border-slate-300 text-base"
+                  autoComplete="email"
+                  className="h-11 rounded-xl border-slate-300 text-base"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="verify-code" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="verify-code" className={FIELD_LABEL_CLASS}>
                   Mã xác minh (6 chữ số) <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="verify-code"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   placeholder="123456"
-                  className="h-[42px] rounded-[10px] border-slate-300 text-center font-mono text-lg tracking-[0.4em]"
+                  className="h-12 rounded-xl border-slate-300 text-center font-mono text-xl tracking-[0.35em]"
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                 />
@@ -145,7 +142,7 @@ export function VerifyEmailPage() {
               <Button
                 type="submit"
                 disabled={submitting}
-                className="h-12 w-full rounded-[10px] bg-blue-600 text-sm font-semibold hover:bg-blue-700"
+                className="h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
               >
                 {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Xác minh email
@@ -156,7 +153,7 @@ export function VerifyEmailPage() {
                 variant="outline"
                 disabled={resending || cooldown > 0}
                 onClick={handleResend}
-                className="h-11 w-full rounded-[10px] text-sm font-semibold"
+                className="h-11 w-full rounded-xl border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
                 {resending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {cooldown > 0 ? `Gửi lại mã sau ${cooldown}s` : 'Gửi lại mã xác minh'}
@@ -164,9 +161,10 @@ export function VerifyEmailPage() {
             </form>
           </div>
 
-          <p className="mt-5 text-center text-[13px] font-semibold text-blue-600">
-            <Link to="/login" className="hover:underline">
-              Đã xác minh? Đăng nhập
+          <p className="mt-5 text-center text-sm text-slate-500">
+            Đã xác minh?{' '}
+            <Link to="/login" className="font-semibold text-blue-600 hover:underline">
+              Đăng nhập
             </Link>
           </p>
         </main>

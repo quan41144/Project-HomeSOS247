@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
 import { APP_TARGET } from '@/config/env';
-import { useAuth } from '@/contexts/AuthContext';
-import { getHomePathByRole } from '@/routes/ProtectedRoute';
+import { useAuth } from '@/hooks/useAuth';
+import { getHomePathByRole } from '@/lib/routes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/PasswordInput';
+
+const FIELD_LABEL_CLASS = 'text-xs font-semibold text-slate-700';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -17,7 +20,6 @@ export function LoginPage() {
 
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const isAdminTarget = APP_TARGET === 'admin';
@@ -55,158 +57,112 @@ export function LoginPage() {
     }
   };
 
+  const loginForm = (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-1.5">
+        <Label htmlFor={isAdminTarget ? 'admin-phone' : 'phone'} className={FIELD_LABEL_CLASS}>
+          Số điện thoại
+        </Label>
+        <Input
+          id={isAdminTarget ? 'admin-phone' : 'phone'}
+          type="tel"
+          inputMode="numeric"
+          placeholder="0912345678"
+          autoComplete="tel"
+          className="h-11 rounded-xl border-slate-300 text-base"
+          value={phoneNumber}
+          onChange={(e) => setPhoneNumber(e.target.value)}
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor={isAdminTarget ? 'admin-password' : 'password'} className={FIELD_LABEL_CLASS}>
+          Mật khẩu
+        </Label>
+        <PasswordInput
+          id={isAdminTarget ? 'admin-password' : 'password'}
+          placeholder="Nhập mật khẩu"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {!isAdminTarget && (
+          <div className="flex justify-end pt-0.5">
+            <button
+              type="button"
+              onClick={() =>
+                toast.info('Vui lòng liên hệ tổng đài HomeSOS 247 để cấp lại mật khẩu')
+              }
+              className="text-xs font-semibold text-blue-600 hover:underline"
+            >
+              Quên mật khẩu?
+            </button>
+          </div>
+        )}
+      </div>
+
+      <Button
+        type="submit"
+        disabled={submitting}
+        className="h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
+      >
+        {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        {isAdminTarget ? 'Đăng nhập hệ thống' : 'Đăng nhập'}
+      </Button>
+    </form>
+  );
+
   if (isAdminTarget) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
-        <div className="w-full max-w-[440px] rounded-2xl border border-slate-200 bg-white p-9 shadow-xs">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-slate-100 px-4 py-8">
+        <div className="w-full max-w-[420px] rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl sm:p-8">
           <div className="mb-7 flex flex-col items-center text-center">
-            <img src="/logo.svg" alt="HomeSOS 247" className="mb-3 h-16 w-16 object-contain" />
-            <h1 className="text-[22px] font-extrabold text-slate-900">HomeSOS 247</h1>
-            <span className="mt-2 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-0.5 text-[11px] font-semibold text-blue-600">
+            <img src="/logo.svg" alt="HomeSOS 247" className="mb-3 h-14 w-14 object-contain" />
+            <h1 className="text-xl font-extrabold text-slate-900">HomeSOS 247</h1>
+            <span className="mt-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-0.5 text-xs font-semibold text-blue-700">
               Cổng thông tin quản lý
             </span>
           </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-phone" className="text-xs font-semibold text-slate-700">
-                Số điện thoại
-              </Label>
-              <Input
-                id="admin-phone"
-                type="tel"
-                inputMode="numeric"
-                placeholder="0900000000"
-                className="h-[46px] rounded-[10px] border-slate-300 text-sm"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-password" className="text-xs font-semibold text-slate-700">
-                Mật khẩu
-              </Label>
-              <div className="relative">
-                <Input
-                  id="admin-password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Nhập mật khẩu"
-                  className="h-[46px] rounded-[10px] border-slate-300 pr-11 text-sm"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500"
-                >
-                  {showPassword ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
-                </button>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="mt-2 h-12 w-full rounded-[10px] bg-blue-600 text-sm font-semibold hover:bg-blue-700"
-            >
-              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Đăng nhập hệ thống
-            </Button>
-          </form>
+          {loginForm}
+          <p className="mt-5 text-center text-xs leading-relaxed text-slate-500">
+            Mỗi tài khoản chỉ hoạt động trên 1 thiết bị tại một thời điểm.
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-[100dvh] bg-slate-200/70">
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 px-4 pt-12 pb-8 shadow-sm">
+    <div className="min-h-[100dvh] bg-slate-100 px-0 sm:flex sm:items-center sm:justify-center sm:p-6">
+      <div className="mx-auto flex w-full max-w-[480px] flex-col bg-slate-50 px-5 pt-[calc(48px+env(safe-area-inset-top))] pb-8 sm:min-h-0 sm:rounded-[28px] sm:border sm:border-slate-200/80 sm:bg-white sm:p-8 sm:shadow-xl">
         <div className="mb-6 flex flex-col items-center text-center">
           <img src="/logo.svg" alt="HomeSOS 247" className="mb-3 h-16 w-16 object-contain" />
-          <h1 className="text-[22px] font-extrabold text-slate-900">HomeSOS 247</h1>
-          <span className="mt-2 rounded-full border border-orange-200 bg-orange-50 px-4 py-0.5 text-[11px] font-semibold text-orange-500">
+          <h1 className="text-xl font-extrabold text-slate-900">HomeSOS 247</h1>
+          <span className="mt-2 rounded-full border border-orange-200 bg-orange-50 px-3.5 py-0.5 text-xs font-semibold text-orange-600">
             Hà Nội
           </span>
-          <h2 className="mt-5 text-lg font-bold text-slate-900">Chào mừng trở lại</h2>
+          <h2 className="mt-4 text-base font-semibold text-slate-800">Chào mừng trở lại</h2>
+          <p className="mt-1 text-xs text-slate-500">Đăng nhập để quản lý lịch sửa chữa và địa chỉ của bạn</p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="phone" className="text-xs font-semibold text-slate-700">
-                Số điện thoại
-              </Label>
-              <Input
-                id="phone"
-                type="tel"
-                inputMode="numeric"
-                placeholder="0912345678"
-                className="h-[46px] rounded-[10px] border-slate-300 text-base"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                autoComplete="tel"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="password" className="text-xs font-semibold text-slate-700">
-                Mật khẩu
-              </Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Nhập mật khẩu"
-                  className="h-[46px] rounded-[10px] border-slate-300 pr-11 text-base"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500"
-                  aria-label="Hiện/ẩn mật khẩu"
-                >
-                  {showPassword ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
-                </button>
-              </div>
-              <div className="flex justify-end pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => toast.info('Vui lòng liên hệ tổng đài HomeSOS 247 để cấp lại mật khẩu')}
-                  className="text-xs font-semibold text-blue-600 hover:underline"
-                >
-                  Quên mật khẩu?
-                </button>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="h-12 w-full rounded-[10px] bg-blue-600 text-sm font-semibold hover:bg-blue-700"
-            >
-              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Đăng nhập
-            </Button>
-          </form>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:border-0 sm:p-0 sm:shadow-none">
+          {loginForm}
         </div>
 
-        <p className="mt-5 text-center text-[13px] text-slate-500">
-          Chưa có tài khoản?{' '}
-          <Link to="/register" className="font-bold text-blue-600 hover:underline">
-            Đăng ký ngay
-          </Link>
-        </p>
-        <p className="mt-2 text-center text-[12px] text-slate-500">
-          Chưa xác minh email?{' '}
-          <Link to="/verify-email" className="font-semibold text-blue-600 hover:underline">
-            Nhập mã xác minh
-          </Link>
-        </p>
+        <div className="mt-6 space-y-2.5 text-center">
+          <p className="text-sm text-slate-500">
+            Chưa có tài khoản?{' '}
+            <Link to="/register" className="font-semibold text-blue-600 hover:underline">
+              Đăng ký ngay
+            </Link>
+          </p>
+          <p className="text-xs text-slate-500">
+            Chưa xác minh email?{' '}
+            <Link to="/verify-email" className="font-semibold text-blue-600 hover:underline">
+              Nhập mã xác minh
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

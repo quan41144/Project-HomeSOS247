@@ -1,12 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/hooks/useAuth';
+import { getHomePathByRole } from '@/lib/routes';
 import type { UserRole } from '@/services/authApi';
-
-export function getHomePathByRole(role: UserRole): string {
-  if (role === 'ADMIN') return '/admin';
-  if (role === 'STAFF') return '/staff';
-  return '/customer';
-}
 
 export function ProtectedRoute({ allowedRoles }: { allowedRoles?: UserRole[] }) {
   const { user, isLoading } = useAuth();

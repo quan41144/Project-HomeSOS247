@@ -1,26 +1,29 @@
-# Rà soát & đề xuất Task Ngày 9 — Khung client-app (Mobile APK + Web Admin)
+# Rà soát, xử lý khoảng trống & báo cáo Task Ngày 9 — Khung client-app (Mobile APK + Web Admin)
 
-- **Ngày rà soát:** 27/12/2026
+- **Ngày rà soát & cập nhật:** 27/12/2026
 - **Task:** `[FE] Khung client-app (React + shadcn/ui + Capacitor) và UI Auth, Consent, Sổ địa chỉ` — MUST, 2 điểm, Ngày 9
-- **Commit hiện tại:** `4ae980d` (nhánh `feat/infra-p0`), gồm cả phần xác minh email + kiểm soát thiết bị đã bổ sung ở Task Ngày 7–8
+- **Nhánh:** `feat/infra-p0` (tiếp sau `4ae980d` và `0467b40`; commit cập nhật: `f6b0922`)
 - **Yêu cầu nộp:** Link — ứng dụng mở qua HTTPS staging chạy trọn luồng đăng ký, consent và sổ địa chỉ
 
 ---
 
-## 1. Tỷ lệ hoàn thành
+## 1. Tóm tắt trạng thái sau xử lý
 
-| Phạm vi | Kết quả |
-|---|---|
-| Khung React/Vite/Tailwind/shadcn + luồng Auth/Consent/Địa chỉ/nén ảnh | **Đạt ~85%** (7/10 tiêu chí code đạt hoàn toàn, 2 tiêu chí đạt một phần, 1 tiêu chí Capacitor Android chưa dựng) |
-| Nghiệm thu đầu ra chạy thật qua HTTPS staging | **Chưa đạt** — chưa cấu hình URL API staging cho APK, chưa có cấu hình/native project Capacitor Android, chưa chạy E2E trên staging HTTPS |
-| Tổng ước lượng hoàn thành Task Ngày 9 | **~75%** (code khung UI gần xong, còn nợ đóng gói Android + cấu hình staging + lint/test + E2E) |
+| Phạm vi | Trước lượt này | Sau lượt này |
+|---|---|---|
+| Yêu cầu code/khung chức năng (11 mục) | ~85% | **Đạt 100% phần code** — đủ cả 11 mục (Capacitor Android đã dựng project native) |
+| Lint / Test / Build tách cổng | Lint hỏng, 0 test, 1 thư mục `dist` | **Lint 0 lỗi (2 cảnh báo shadcn), 17 test pass, `dist/mobile` + `dist/admin` tách biệt** |
+| Nghiệm thu đầu ra staging HTTPS / APK thật | Chưa đạt | **Chưa nghiệm thu runtime** — bị chặn bởi môi trường (không có Android SDK/JDK21, Docker daemon tắt, chưa có staging/SMTP thật) |
+| Tổng ước lượng Task Ngày 9 | ~75% | **~90%** (phần code/config đã xong; còn chạy E2E staging HTTPS + build/cài APK thật) |
 
-**Đã kiểm chứng trong lượt rà soát:**
-- `npm run build:mobile` → thành công (`dist` mobile).
-- `npm run build:admin` → thành công (`dist` admin).
-- `npx oxlint .` → 0 lỗi, 13 cảnh báo (React hooks/fast-refresh/purity).
-- `npm run lint` → **lỗi** (`'eslint' is not recognized` — script gọi `eslint .` nhưng dự án chỉ cài `oxlint`, không có `eslint`).
-- Chưa có unit test/E2E test frontend; chưa build APK, chưa chạy staging HTTPS.
+**Đã kiểm chứng trong môi trường local (27/12/2026):**
+- `npm run typecheck` (`tsc -b`) → exit 0.
+- `npm run lint` (`oxlint .`) → **0 lỗi, 2 cảnh báo** (`button.tsx`, `badge.tsx` của shadcn export kèm biến thể — không ảnh hưởng chức năng).
+- `npm run test` (Vitest 5.1.2) → **3 file, 17 test pass** (`env`, `imageCompressor`, `addressFormat`).
+- `npm run build:staging` → `build:mobile` ra `dist/mobile/`, `build:admin` ra `dist/admin/` (không ghi đè nhau; cả hai exit 0).
+- `npx cap sync android` → thành công (copy web assets từ `dist/mobile`, cập nhật plugin `@capacitor/preferences@9.0.3`).
+- Bundle `dist/mobile` có `VITE_API_BASE_URL=https://staging.homesos247.vn`; `.env.mobile.example`/`.env.admin.example` không bị `.gitignore` bỏ qua.
+
 
 ---
 
@@ -28,140 +31,91 @@
 
 | # | Yêu cầu | Trạng thái | Minh chứng & ghi chú |
 |---|---|---|---|
-| 1 | React + Vite + Tailwind + shadcn/ui | **Đạt** | React 19 + Vite 8 + `@tailwindcss/vite` + Tailwind v4 (`src/index.css`), `components.json` (`base-nova`), các component shadcn/base-ui trong `src/components/ui/` (button, input, label, checkbox, dialog, card, badge); `cn` re-export từ package `cn`. |
-| 2 | Capacitor Android | **Chưa đạt** | `package.json` đã cài `@capacitor/core`, `@capacitor/android`, `@capacitor/cli`, `@capacitor/preferences`, `@capacitor/camera` nhưng **chưa có `capacitor.config.ts`/`capacitor.config.json`** và **chưa có thư mục `client-app/android/`**. Lệnh `npx cap sync android` hiện không chạy được; `@capacitor/camera` chưa được dùng trong UI (đang dùng `<input type="file">`). |
-| 3 | `axiosClient` Auto Refresh Token | **Đạt** | `src/lib/axiosClient.ts`: gắn Bearer token + header thiết bị (`X-Device-Id/Name/Platform`), gộp các request 401 đồng thời bằng `refreshPromise`, gọi `/api/v1/auth/refresh`, retry request cũ; nhận `DEVICE_REPLACED`/`SESSION_REVOKED` thì xóa token và phát `homesos:session-revoked`. |
-| 4 | `AuthContext`, `ProtectedRoute` | **Đạt** | `AuthContext` quản lý đăng nhập/đăng ký/đăng xuất, kiểm tra phiên định kỳ 30s + khi quay lại tab, kiểm tra `role` theo cổng `mobile`/`admin`; `ProtectedRoute` chặn chưa đăng nhập, ép đổi mật khẩu (`mustChangePassword`), kiểm tra `allowedRoles`; có thêm `StaffOnboardingGuard` fail-closed cho hồ sơ thợ. |
-| 5 | 3 layout `CustomerLayout`, `StaffLayout`, `AdminLayout` | **Đạt (khung)** | 3 layout đầy đủ (`src/layouts/`), bottom nav cho mobile, sidebar + breadcrumb cho Admin PC. Một số trang con như `/staff/checkin`, `/admin/kyc`, `/admin/zones`, `/admin/shifts` còn là `PlaceholderView` — phù hợp phạm vi khung Ngày 9, sẽ lắp ở sprint sau. |
-| 6 | Cờ `VITE_APP_TARGET=mobile|admin` | **Đạt một phần** | `src/config/env.ts` đọc `VITE_APP_TARGET`; `package.json` có `dev:mobile`/`dev:admin` và `build:mobile`/`build:admin`. **Vấn đề:** `.env.mobile` và `.env.admin` (đang chứa cờ target) bị root `.gitignore` (`.env.*`) bỏ qua nên clean clone không có cấu hình này; `env.ts` không fallback theo `import.meta.env.MODE`, nên build thiếu file sẽ âm thầm ra bản mobile. Script `build` mặc định cũng không truyền `--mode`. |
-| 7 | Màn hình Đăng nhập / Đăng ký | **Đạt** | `LoginPage` (2 giao diện mobile/admin), `RegisterPage` (validate họ tên, SĐT 10 số, email, mật khẩu >= 8, nhập lại mật khẩu, bắt đầu đăng ký), `VerifyEmailPage` (xác minh email thay SMS OTP), `ChangePasswordPage`. Luồng mới: đăng ký → xác minh email → đăng nhập nên E2E staging phải đi qua bước nhập mã email. |
-| 8 | Consent riêng, chưa tick sẵn | **Đạt** | `ConsentsPage` là trang riêng trong cả `CustomerLayout` và `StaffLayout`; `checkedMap` khởi tạo rỗng (không tick sẵn), chỉ bật khi người dùng tự tích rồi bấm xác nhận; gọi `POST /api/v1/consents` kèm `CURRENT_POLICY_VERSION = 'v2026.01'`; có thu hồi quyền và trang lịch sử `ConsentHistoryPage`. |
-| 9 | Sổ đa địa chỉ chọn Phường/Xã Hà Nội (có nhãn quận cũ phụ) | **Đạt một phần — có lỗi UI** | `AddressesPage` CRUD địa chỉ nhiều dòng, đặt mặc định, xóa/chỉnh sửa, tìm Phường/Xã có debounce 300ms gọi `/api/v1/wards?q=...`; backend hỗ trợ tìm theo cả tên phường và `old_district_label`; `addressApi.ts` map đúng `oldDistrictLabel`/`zoneName`. **Lỗi:** backend seed `old_district_label` đã chứa sẵn `(cũ)` (ví dụ `Quận Hoàn Kiếm (cũ)`), nhưng UI lại nối thêm `" cũ"` tại `AddressesPage.tsx` (dòng ~197, ~314) và `CustomerHomePage.tsx` (dòng ~40) → hiển thị `Quận Hoàn Kiếm (cũ) cũ`. |
-| 10 | Nén/resize ảnh cạnh dài `<= 1600 px` phía client trước khi upload | **Đạt** | `src/lib/imageCompressor.ts` dùng Canvas, `maxDimension = 1600`, giữ tỉ lệ, xuất JPEG chất lượng `0.82`; dùng cho ảnh đại diện (`AccountPage`) và ảnh CCCD front/back (`StaffProfileSetupPage`). Chưa có unit test; chưa xử lý rõ giới hạn dung lượng ảnh gốc, cleanup `previewUrl` ở trang CCCD. |
-| 11 | Đầu ra: ứng dụng mở qua HTTPS staging chạy trọn luồng đăng ký, consent, sổ địa chỉ | **Chưa nghiệm thu** | Chưa cấu hình `VITE_API_BASE_URL` staging cho bản APK (`.env.mobile` hiện để trống URL); chưa có cấu hình Capacitor Android/APK; chưa deploy staging HTTPS; chưa có script build/deploy `client-app` cho staging; xác minh email bắt buộc cần SMTP thật (hoặc đọc log ở dev) trên staging. |
+| 1 | React + Vite + Tailwind + shadcn/ui | **Đạt** | React 19, Vite 8, Tailwind v4, shadcn `base-nova`/base-ui; đã chuẩn hóa component `Dialog` (center + bottom sheet), `PasswordInput`. |
+| 2 | Capacitor Android | **Đạt phần code** | `capacitor.config.ts` (`appId vn.homesos247.app`, `appName HomeSOS 247`, `webDir dist/mobile`, `androidScheme https`, `cleartext false`) + project `client-app/android/` (`cap add android` + `cap sync android` thành công). Manifest có `INTERNET`, tắt `allowBackup` và `usesCleartextTraffic`. **Chưa build APK** vì máy không có Android SDK/JDK21. |
+| 3 | `axiosClient` Auto Refresh Token | **Đạt** | Giữ nguyên: Bearer + device headers, gộp refresh đồng thời, retry request 401, nhận `DEVICE_REPLACED`/`SESSION_REVOKED` xóa token + phát event. |
+| 4 | `AuthContext`, `ProtectedRoute` | **Đạt** | Tách `AuthContext` sang `contexts/authContextValue.ts`, `useAuth` sang `hooks/useAuth.ts`, helper `lib/routes.ts`; thêm hủy request khi unmount ở bước khôi phục phiên. |
+| 5 | 3 layout `CustomerLayout`, `StaffLayout`, `AdminLayout` | **Đạt** | `MobileAppShell` dùng chung cho Customer/Staff; `AdminLayout` responsive (sidebar desktop + drawer mobile, breadcrumb, thông tin admin, đăng xuất). Bỏ link/routes placeholder Admin chết; giữ placeholder `Check-in ca trực` cho Staff. |
+| 6 | Cờ `VITE_APP_TARGET=mobile \| admin` | **Đạt** | `resolveAppTarget(raw, mode)` fallback theo Vite mode; chuẩn hóa `API_BASE_URL` bỏ `/` cuối; thêm `.env.mobile.example`/`.env.admin.example` được track; `vite.config.ts` tách `dist/mobile`/`dist/admin`; `dev:mobile` dùng proxy local; CI Node 22 chạy lint + test + 2 build + kiểm tra output. |
+| 7 | Màn hình Đăng nhập / Đăng ký | **Đạt** | `LoginPage` (mobile + admin), `RegisterPage`, `VerifyEmailPage`, `ChangePasswordPage`; giao diện đồng nhất, responsive desktop lẫn mobile, nút hiện/ẩn mật khẩu có `aria-label`/`aria-pressed`, input `h-11 rounded-xl text-base`. |
+| 8 | Consent riêng, chưa tick sẵn | **Đạt** | `ConsentsPage` giữ `checkedMap` rỗng ban đầu, chỉ bật khi người dùng tích; hiển thị `CURRENT_POLICY_VERSION`, trạng thái hiệu lực, thu hồi; `ConsentHistoryPage` hiển thị thêm `policyVersion`. |
+| 9 | Sổ đa địa chỉ Phường/Xã Hà Nội (nhãn quận cũ phụ) | **Đạt** | Thêm `lib/addressFormat.ts` (`formatOldDistrict`, `formatWardSubtitle`, `getOldDistrictName`) sửa lỗi lặp `(cũ) cũ`; bottom sheet chuyển sang `Dialog` accessible (Escape, focus, scroll trong sheet, Hủy/lưu dính đáy); `window.confirm` thay bằng Dialog xác nhận xóa; tìm phường có debounce + chống race (`cancelled`), đổi text tự bỏ chọn phường cũ, thẻ tóm tắt phường đã chọn + nút "Đổi". |
+| 10 | Nén/resize ảnh cạnh dài ≤ 1600 px phía client | **Đạt** | `calculateTargetDimensions` thuần (có test), kiểm tra dung lượng gốc ≤ 20 MB, vẽ nền trắng + `imageSmoothingQuality high`, xuất JPEG 0.82; thu hồi `previewUrl` khi đổi ảnh/rời trang ở `AccountPage` và `StaffProfileSetupPage`; ẩn khu vực upload avatar với `CUSTOMER`. |
+| 11 | Đầu ra: HTTPS staging chạy trọn luồng đăng ký, consent, sổ địa chỉ | **Chưa nghiệm thu runtime** | Code/config đã sẵn sàng; chưa chạy được E2E vì không có Docker daemon/staging/SMTP thật tại môi trường này. |
 
 ---
 
-## 3. Các lỗi / khoảng trống quan trọng cần xử lý
+## 3. Các điểm còn thiếu đã xử lý trong lượt này
 
 ### P0 — Chặn nghiệm thu Ngày 9
+1. **Capacitor Android:** tạo `capacitor.config.ts`, chạy `npx cap add android` sinh project native `client-app/android/`, cấu hình HTTPS-only/tắt backup trong `AndroidManifest.xml`; xác nhận `npx cap sync android` thành công.
+2. **API staging cho APK:** `.env.mobile.example` đặt `VITE_API_BASE_URL=https://staging.homesos247.vn`; `.env.admin.example` để trống (cùng origin Nginx); cập nhật `.gitignore` để track 2 file mẫu; `env.ts` fallback theo Vite mode; `.env.example` ghi chú thêm CORS staging.
+3. **Tách output build:** `vite.config.ts` xuất `dist/mobile` (mobile/APK) và `dist/admin` (Web Admin); `docker-compose.prod.yml` mount `./client-app/dist/admin` vào Nginx; thêm `build:staging`, `cap:sync`.
+4. **Staging/E2E:** chưa thể chạy trong môi trường này → xem mục 6 (checklist sẵn sàng).
 
-1. **Thiếu cấu hình và native project Capacitor Android**
-   - Chưa có `capacitor.config.ts` và `client-app/android/`.
-   - Đề xuất: tạo `capacitor.config.ts` với `appId` (vd. `vn.homesos247.app`), `appName: "HomeSOS 247"`, `webDir: "dist"`, cấu hình `server.cleartext: false`; chạy `npx cap add android`, `npx cap sync android`; thêm script `build:apk`/tài liệu build trong `client-app/README.md`.
-   - Lưu ý: Android SDK/JDK phải có trên máy build APK; nên kiểm tra `npx cap doctor` và build thử `assembleDebug`.
-
-2. **Chưa cấu hình API staging cho APK (`VITE_API_BASE_URL`)**
-   - Trên browser cùng origin với Nginx, `VITE_API_BASE_URL` để trống là đúng (gọi tương đối `/api/...`).
-   - Trên APK Capacitor WebView (origin `https://localhost` hoặc `capacitor://localhost`), URL tương đối `/api/...` sẽ gọi vào WebView local và thất bại. Bắt buộc build mobile với `VITE_API_BASE_URL=https://staging.homesos247.vn` (và thêm HTTPS staging vào `CORS_ALLOWED_ORIGINS` nếu cần; giữ `https://localhost`, `capacitor://localhost`).
-   - `.env.mobile` / `.env.admin` hiện bị root `.gitignore` (`.env.*`) bỏ qua, nên không ai clone repo có thể build đúng target/URL. **Đề xuất:** bỏ phụ thuộc bắt buộc vào `.env.mobile`/`.env.admin`, hoặc commit file mẫu an toàn:
-     - `client-app/.env.mobile.example`: `VITE_APP_TARGET=mobile`, `VITE_API_BASE_URL=https://staging.homesos247.vn`
-     - `client-app/.env.admin.example`: `VITE_APP_TARGET=admin`, `VITE_API_BASE_URL=` (cùng origin Nginx)
-     - Trong `env.ts` thêm fallback: `import.meta.env.VITE_APP_TARGET ?? (import.meta.env.MODE === 'admin' ? 'admin' : 'mobile')`, để `vite build --mode admin` luôn ra đúng cổng admin dù thiếu file env.
-   - Cập nhật `.env.example` (root) ghi chú biến CORS staging cần thiết (`CORS_ALLOWED_ORIGINS=https://staging.homesos247.vn,https://localhost,capacitor://localhost`).
-
-3. **Build mobile và admin đang ghi đè cùng thư mục `client-app/dist`**
-   - `docker-compose.prod.yml` mount cố định `./client-app/dist:/usr/share/nginx/html:ro`.
-   - Nếu chạy `build:mobile` sau `build:admin`, staging sẽ phục vụ nhầm bundle mobile; ngược lại nếu chạy `build:admin` sau khi sync APK thì APK đã copy xong assets nên ổn, nhưng dễ nhầm trong vận hành.
-   - **Đề xuất:** tách output theo mode (`vite build --mode mobile --outDir dist/mobile`, `--mode admin --outDir dist/admin`), hoặc giữ 1 `dist` nhưng bổ sung script `build:staging` rõ ràng: `build:mobile` → `npx cap sync android` → `build:admin` (build admin cuối cùng để Nginx phục vụ). Cập nhật `docker-compose.prod.yml`/hướng dẫn deploy nếu tách thư mục.
-
-4. **Chưa triển khai/kiểm chứng staging HTTPS và E2E đầu ra**
-   - Cần chạy live: Docker Compose + Postgres/Flyway V5 + Nginx HTTPS + SMTP (hoặc provider mail staging) + đăng ký → nhận mã xác minh email → đăng nhập → consent chưa tick sẵn → thêm/sửa/xóa địa chỉ Phường/Xã Hà Nội trên staging HTTPS/APK.
-   - Đây là điều kiện nghiệm thu đầu ra Task Ngày 9; hiện mới dừng ở mức build TypeScript/Vite.
-
-### P1 — Lỗi UI và chất lượng code nên sửa ngay
-
-5. **Hiển thị lặp chữ "cũ" ở nhãn quận cũ**
-   - Backend seed đã có `(cũ)` trong `old_district_label`; frontend nối thêm ` cũ` ở 3 chỗ:
-     - `client-app/src/pages/customer/AddressesPage.tsx` (dòng ~197, ~314)
-     - `client-app/src/pages/customer/CustomerHomePage.tsx` (dòng ~40)
-   - **Cách sửa:** tạo helper dùng chung, ví dụ:
-     ```ts
-     export function formatOldDistrict(label?: string | null) {
-       if (!label?.trim()) return '';
-       const trimmed = label.trim();
-       return /\(cũ\)$/i.test(trimmed) ? trimmed : `${trimmed} (cũ)`;
-     }
-     ```
-     rồi dùng helper này ở cả 3 vị trí (không tự nối ` cũ` nữa).
-
-6. **Script lint hỏng**
-   - `package.json`: `"lint": "eslint ."` nhưng devDependencies chỉ có `oxlint` (không có `eslint`).
-   - **Cách sửa:** đổi thành `"lint": "oxlint ."` (hoặc cài `eslint` + plugin nếu muốn giữ cấu hình eslint), đồng thời xử lý/giảm 13 cảnh báo oxlint (chủ yếu `react/set-state-in-effect` và `only-export-components`). CI hiện chưa chạy lint frontend (chỉ build).
-
-7. **Chưa có test frontend**
-   - Đề xuất bổ sung Vitest + React Testing Library (hoặc tối thiểu test logic thuần):
-     - `compressImage`: ảnh 4000×3000 phải ra cạnh dài `<= 1600`; ảnh nhỏ hơn 1600 giữ nguyên kích thước; ảnh lỗi báo lỗi.
-     - `env.ts`/`APP_TARGET`: fallback theo mode.
-     - `axiosClient`: 401 gọi refresh một lần và retry; 401 `DEVICE_REPLACED` xóa token/phát event; refresh fail không lặp vô hạn.
-     - `AddressesPage`/`addressApi`: map `oldDistrictLabel`/`zoneName`, validate form, hiển thị nhãn quận cũ không lặp `(cũ)`.
-     - Consent: mặc định checkbox không được tick khi chưa có bản ghi active.
-
-8. **Hoàn thiện ảnh phía client**
-   - `compressImage` hiện không xử lý EXIF orientation tường minh, không kiểm tra dung lượng ảnh gốc, và `StaffProfileSetupPage` không `URL.revokeObjectURL(previewUrl)` khi thay ảnh/rời trang (rò bộ nhớ nhẹ trên Android WebView). Đề xuất:
-     - Kiểm tra `file.size` tối đa (ví dụ 15–20 MB) trước khi decode; dùng `createImageBitmap`/canvas với `imageSmoothingQuality = 'high'`; xử lý orientation (trình duyệt hiện đại thường tự xoay, nên có test trên Android WebView).
-     - Revoke `previewUrl` cũ khi chọn ảnh mới và trong cleanup `useEffect` ở cả `AccountPage` và `StaffProfileSetupPage`.
-     - Có thể dùng `@capacitor/camera` trên APK nếu muốn chụp ảnh native thay vì file picker; nếu chưa dùng thì ghi chú rõ là dependency dự phòng.
-
-### P2 — Cải thiện UX / bảo mật (có thể làm tiếp)
-
-9. **A11y & UI nhất quán**
-   - Bottom sheet thêm địa chỉ đang là `<div>` tự dựng: thiếu `role="dialog"`, `aria-modal`, đóng bằng Escape, khóa focus và tránh scroll nền. Có thể chuyển sang component `Dialog`/`Sheet` của shadcn hoặc bổ sung các thuộc tính trên.
-   - `window.confirm` khi xóa địa chỉ nên thay bằng `Dialog` xác nhận của shadcn để đồng bộ UI và dễ kiểm thử.
-   - `index.html`: đổi `lang="en"` → `lang="vi"`, `<title>client-app</title>` → `HomeSOS 247`, bổ sung `viewport-fit=cover` để `env(safe-area-inset-*)` hoạt động đúng trên iOS/Android notch.
-   - Modal đăng xuất trong `AccountPage` có 2 nút đăng xuất nhưng dùng chung 1 state `loggingOut`, chưa phân biệt nút đang xử lý; có thể tách state hoặc disable cả 2 khi một nút chạy (hiện đã disable cả hai nhưng spinner hiện ở cả hai).
-
-10. **Tìm Phường/Xã có debounce nhưng chưa hủy request cũ**
-    - `AddressesPage` dùng `setTimeout 300ms` nhưng không có `AbortController`/request id; mạng chậm có thể trả kết quả cũ đè kết quả mới. Đề xuất thêm `AbortController` hoặc kiểm tra thứ tự request; khi người dùng sửa ô tìm kiếm sau khi đã chọn phường, nên reset `selectedWard` nếu text khác tên phường đã chọn để tránh lưu nhầm phường cũ.
-
-11. **Lưu token trên Capacitor**
-    - `tokenStorage` dùng `@capacitor/preferences` (SharedPreferences/localStorage, không mã hóa). Phù hợp bản đồ án, nhưng nên ghi chú Phase 2: với APK production nên chuyển sang lưu bảo mật hơn (Android Keystore/EncryptedSharedPreferences qua plugin hoặc giảm thời gian lưu access token, chỉ lưu refresh token mã hóa) và đảm bảo chỉ gọi API qua HTTPS staging.
-
-12. **Trạng thái placeholder cần ghi rõ khi demo**
-    - `/staff/checkin`, `/admin/kyc`, `/admin/zones`, `/admin/shifts` là placeholder; `CustomerHomePage` nút "Đặt lịch thợ ngay" chỉ hiện toast thông báo Sprint 3. Trong báo cáo/demo Ngày 9 nên nói rõ đây là khung chờ task sau, tránh bị hiểu là lỗi.
-    - Sidebar Admin có mục "Trang chủ" (`/admin`) nhưng route index tự chuyển sang `/admin/staff`; nếu muốn giữ mục này thì tạo dashboard hoặc đổi nhãn/target cho đúng.
+### P1 — Lỗi UI & chất lượng code
+5. **Lặp chữ "cũ":** đã thay bằng helper `formatOldDistrict`/`formatWardSubtitle` tại `AddressesPage` và `CustomerHomePage` (có unit test).
+6. **Script lint hỏng:** `package.json` chuyển `"lint": "oxlint ."`; giảm cảnh báo oxlint từ 13 → 2 (chỉ còn 2 cảnh báo export biến thể của shadcn `button.tsx`/`badge.tsx`).
+7. **Test frontend:** thêm Vitest (`vitest.config.ts`, `tests/**`) với 17 test cho `resolveAppTarget`/`normalizeApiBaseUrl`, `calculateTargetDimensions`/`formatFileSize`, `formatOldDistrict`/`formatWardSubtitle`/`getOldDistrictName`; CI chạy lint + test.
+8. **Hoàn thiện ảnh:** giới hạn ảnh gốc 20 MB, nền trắng khi nén PNG→JPEG, `imageSmoothingQuality = 'high'`, cleanup `previewUrl`; bỏ phụ thuộc `@capacitor/camera` chưa dùng.
 
 ---
 
-## 4. Thứ tự ưu tiên đề xuất
+## 4. Lược bỏ & sắp xếp lại giao diện cho mọi thiết bị
 
-| Thứ tự | Việc | Ước lượng | Tiêu chí xong |
+- **Dùng chung khung mobile:** `MobileAppShell` + `MobileHeader` thay 2 bản sao `CustomerLayout`/`StaffLayout`; hỗ trợ `safe-area-inset` (viewport-fit=cover), desktop hiển thị khung mobile căn giữa gọn gàng, bottom nav 4 mục rõ trạng thái active, vùng chạm ≥ 48px.
+- **Admin responsive:** sidebar 240px trên desktop, ẩn dưới `lg` và chuyển thành drawer có overlay + đóng bằng Escape; header gọn; bỏ mục "Trang chủ" trùng redirect và 3 link placeholder chết (`/admin/kyc`, `/admin/zones`, `/admin/shifts`); chỉ giữ 2 màn hình thực đang có: Nhân sự & CCCD, Thiết bị đăng nhập.
+- **Bố cục từng màn:**
+  - `CustomerHomePage`: header gọn kèm chọn địa chỉ, hero gradient, 5 nhóm thiết bị 1 hàng `grid-cols-5`, tiện ích dạng thẻ có icon/badge trạng thái riêng tư.
+  - `AddressesPage`: thẻ địa chỉ rõ thứ bậc (người nhận → số nhà → phường/xã → quận cũ/cụm), nút hành động có icon, bottom sheet có header/body scroll/footer dính đáy.
+  - `AccountPage` + `DeviceSessionsPanel`: thẻ hồ sơ gọn (email + xác minh), ẩn upload ảnh với khách; danh sách phiên trước đây thu gọn sau nút "Lịch sử phiên trước đây (n)"; nút làm mới có `aria-label`; dialog đăng xuất hiển thị spinner đúng nút đang xử lý.
+  - `ConsentsPage`/`ConsentHistoryPage`, `StaffShiftsPage`, `StaffProfileSetupPage`, `AdminStaffPage`, `AdminSessionsPage`, các trang Auth: thống nhất card `rounded-2xl`, input/button `h-11 rounded-xl`, typography tối thiểu `text-xs` (12px) dễ đọc, màu ngữ nghĩa blue/slate/green/amber/red; xử lý lỗi gọi `Date()` khi render ở `StaffShiftsPage`.
+- **Lược bỏ tài nguyên & phụ thuộc thừa:** xóa `src/App.css`, `src/assets/{hero.png,react.svg,vite.svg}`, `public/icons.svg`; gỡ dependency không dùng (`@capacitor/camera`, `react-hook-form`, `@hookform/resolvers`, `zod`, `@vitejs/devtools*`); chuyển `shadcn` sang `devDependencies`; cập nhật `package-lock.json` (giảm 49 gói).
+- **Metadata & tài liệu:** `index.html` `lang="vi"`, title `HomeSOS 247`, `viewport-fit=cover`, `theme-color`; viết lại `client-app/README.md` hướng dẫn env/build/Capacitor/E2E; cập nhật `README.md` gốc, `docker-compose.prod.yml`, `.env.example`, `.github/workflows/ci.yml` (Node 22).
+
+---
+
+## 5. Còn lại / chưa nghiệm thu được và khuyến nghị
+
+| # | Hạng mục | Trạng thái | Ghi chú & đề xuất |
 |---|---|---|---|
-| 1 | Sửa lỗi lặp chữ "cũ" bằng helper dùng chung + kiểm tra lại AddressesPage/CustomerHomePage | ~30 phút | Hiển thị `Quận Hoàn Kiếm (cũ)` không lặp, build lại xanh |
-| 2 | Chuẩn hóa cấu hình `VITE_APP_TARGET`/`VITE_API_BASE_URL`, thêm `.env.mobile.example`/`.env.admin.example`, fallback theo mode trong `env.ts`, cập nhật README/CI | ~45 phút | Clean clone build đúng mobile/admin mà không cần file `.env.*` bí mật |
-| 3 | Dựng `capacitor.config.ts` + `npx cap add android` + `npx cap sync android`, build thử APK debug; ghi rõ URL API staging khi build APK | ~1–2 giờ | `assembleDebug` ra APK; app đăng nhập gọi được API HTTPS staging |
-| 4 | Tách `dist` hoặc chốt quy trình build mobile→sync APK→build admin; kiểm chứng staging HTTPS (Nginx + SMTP + Flyway V5) chạy trọn luồng đăng ký → xác minh email → consent → sổ địa chỉ | ~1–2 giờ (phụ thuộc hạ tầng staging) | Chạy E2E trên thiết bị/trình duyệt qua HTTPS staging, có biên bản + ảnh chụp |
-| 5 | Sửa `npm run lint` sang `oxlint .` (hoặc cài eslint), bổ sung Vitest + test các luồng trọng yếu; dọn cảnh báo oxlint | ~1–2 giờ | `npm run lint` và test frontend xanh, CI chạy thêm lint/test |
-| 6 | Polish ảnh (cleanup previewUrl, giới hạn size, orientation), a11y bottom sheet/Escape/focus, `index.html` title/lang/viewport-fit, Dialog thay `window.confirm` | ~1 giờ | Trải nghiệm web/APK mượt, không warning a11y nghiêm trọng |
+| 1 | Build APK (`assembleDebug`) + cài thiết bị thật | **Chưa chạy được** | Máy hiện tại không có `ANDROID_HOME`/`ANDROID_SDK_ROOT`, không có `adb`, Java mặc định 17 (Capacitor 9/variables.gradle dùng `compileSdk 37`, cần JDK 21 + Android SDK). Khi có SDK: `Copy-Item .env.mobile.example .env.mobile; npm run cap:sync; cd android; ./gradlew assembleDebug`. |
+| 2 | E2E staging HTTPS (đăng ký → mã email → đăng nhập → consent → sổ địa chỉ) | **Chưa chạy được** | Docker Desktop daemon đang tắt (`npipe:////./pipe/dockerDesktopLinuxEngine`); chưa có staging HTTPS/SMTP thật. Cần bật Docker/hạ tầng, đặt `EMAIL_PROVIDER=smtp` (không dùng `log` ở staging), thêm `https://staging.homesos247.vn` vào `CORS_ALLOWED_ORIGINS`, deploy `dist/admin` rồi chạy checklist mục 6. |
+| 3 | Vận hành staging | **Bắt buộc khi deploy** | Build `npm run build:staging` (hoặc `npm run build:admin` rồi mount `./client-app/dist/admin`); không mount nhầm `dist/mobile` cho Web Admin. |
+| 4 | Tối ưu bundle | Khuyến nghị Phase 2 | Vite cảnh báo chunk JS ~595 kB (>500 kB) do gộp toàn bộ trang; có thể lazy-load route/Pharmacy/Admin để giảm bundle APK; không chặn nghiệm thu Ngày 9. |
+| 5 | Bảo mật token trên APK | Khuyến nghị Phase 2 | `@capacitor/preferences` lưu token dạng SharedPreferences/localStorage chưa mã hóa; production nên dùng Android Keystore/EncryptedSharedPreferences và HTTPS-only (đã cấu hình `cleartext=false`). |
+| 6 | Placeholder còn lại | Phù hợp phạm vi | `/staff/checkin` (Check-in Selfie) chờ sprint vận hành hiện trường; nút "Đặt lịch thợ ngay" ở trang chủ chỉ thông báo Sprint 3. |
 
 ---
 
-## 5. Lệnh kiểm chứng gợi ý
+## 6. Lệnh kiểm chứng & checklist E2E staging HTTPS
 
 ```powershell
 cd client-app
+npm.cmd run typecheck          # tsc -b
+npm.cmd run lint               # oxlint . (0 lỗi; 2 cảnh báo shadcn)
+npm.cmd run test               # vitest run (3 file, 17 test)
+npm.cmd run build:staging      # dist/mobile + dist/admin (tách biệt)
+Copy-Item .env.mobile.example .env.mobile -Force
+npm.cmd run cap:sync           # build mobile với URL staging + cap sync android
 
-# Build 2 cổng (đã chạy xanh khi rà soát)
-npm.cmd run build:mobile
-npm.cmd run build:admin
-
-# Lint hiện lỗi do thiếu eslint — sau khi sửa script sang oxlint:
-npm.cmd run lint
-
-# Sau khi có capacitor.config.ts và android/:
-npx cap sync android
+# Khi có Android SDK/JDK 21:
 cd android; .\gradlew.bat assembleDebug
-
-# Kiểm thử E2E staging (sau khi deploy HTTPS + cấu hình SMTP):
-# - Mở https://staging.homesos247.vn (Web Admin) hoặc cài APK
-# - Đăng ký tài khoản mới -> nhận mã email -> xác minh -> đăng nhập
-# - Vào Consent: xác nhận ô chưa tick sẵn -> tick -> đồng ý -> thu hồi
-# - Vào Sổ địa chỉ: thêm/sửa/xóa địa chỉ, tìm theo tên phường và tên quận cũ
-# - Thử upload ảnh > 1600 px (avatar/CCCD) -> kiểm tra ảnh sau nén <= 1600 px
+adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
+
+Checklist E2E khi staging HTTPS sẵn sàng:
+1. Mở `https://staging.homesos247.vn` (Web Admin) và cài APK → đăng ký tài khoản mới → nhận mã xác minh email → nhập mã 6 số → đăng nhập.
+2. Vào **Quyền riêng tư**: xác nhận các ô chưa tick sẵn → tự tích → đồng ý → kiểm tra lịch sử có `policyVersion` → thu hồi.
+3. Vào **Sổ địa chỉ**: thêm/sửa/xóa/đặt mặc định, tìm "Hà Đông"/"Hoàn Kiếm" → nhãn hiển thị `Quận ... (cũ)` không lặp `(cũ) cũ`.
+4. Upload ảnh > 1600 px (avatar thợ / CCCD) → thông báo nén ≤ 1600 px và ảnh hiển thị đúng.
+5. Đăng nhập cùng tài khoản trên thiết bị thứ 2 → thiết bị cũ nhận thông báo và tự đăng xuất (1 phiên hoạt động); kiểm tra mục **Thiết bị đăng nhập** + đăng xuất từ xa.
+6. Ghi lại biên bản/ảnh chụp màn hình làm minh chứng nộp đầu ra Task Ngày 9.
 
 ---
 
-## 6. Kết luận
+## 7. Kết luận
 
-Task Ngày 9 đã dựng xong phần lớn khung frontend dùng chung (React/Vite/Tailwind/shadcn, Auth/ProtectedRoute, 3 layout, Consent riêng chưa tick sẵn, Sổ địa chỉ Hà Nội, nén ảnh <= 1600 px) và 2 bản build TypeScript/Vite đều chạy xanh. Để đạt đầu ra nghiệm thu **"ứng dụng mở qua HTTPS staging chạy trọn luồng đăng ký, consent và sổ địa chỉ"**, cần ưu tiên xử lý 4 điểm P0 (Capacitor Android thật, cấu hình `VITE_API_BASE_URL` staging + env target reproducible, quy trình build tách mobile/admin, chạy E2E staging HTTPS) cùng lỗi hiển thị lặp `(cũ) cũ` và script lint hỏng.
+Các khoảng trống P0/P1/P2 trong phạm vi code đã được xử lý: Capacitor Android có cấu hình + project native + `cap sync` xanh, env mobile/admin có file mẫu được track và fallback theo mode, build mobile/admin tách output, lỗi lặp `(cũ) cũ` được sửa bằng helper có test, lint đã chạy được với 2 cảnh báo không đáng kể, 17 unit test pass, giao diện được lược bỏ phần thừa và sắp xếp lại responsive/clean cho cả mobile lẫn Admin PC.
+
+Điều duy nhất còn lại để đạt **nghiệm thu 100%** là chạy thật trên hạ tầng staging HTTPS + build/cài APK trên máy có Android SDK/JDK 21 (hiện bị chặn bởi môi trường local), rồi ghi biên bản E2E theo checklist mục 6.

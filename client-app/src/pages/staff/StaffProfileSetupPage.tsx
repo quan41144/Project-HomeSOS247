@@ -10,9 +10,10 @@ import { authApi } from '@/services/authApi';
 import { addressApi } from '@/services/addressApi';
 import type { ServiceZoneItem } from '@/services/addressApi';
 import { consentApi } from '@/services/consentApi';
-import { compressImage, formatFileSize } from '@/lib/imageCompressor';
+import { compressImage, formatFileSize, revokePreviewUrl } from '@/lib/imageCompressor';
 import type { CompressedImageResult } from '@/lib/imageCompressor';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/hooks/useAuth';
+import { MobileHeader } from '@/components/layout/MobileHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -32,6 +33,9 @@ const SELF_SELECTABLE_LEVELS = [
 ];
 
 const ADMIN_ONLY_LEVEL = { value: 'LEVEL_3', label: 'LEVEL_3 (Trưởng nhóm - do Admin duyệt)' };
+
+const FIELD_LABEL_CLASS = 'text-xs font-semibold text-slate-700';
+const FIELD_INPUT_CLASS = 'h-11 rounded-xl border-slate-300 text-base';
 
 function extractError(err: unknown, fallback: string) {
   if (axios.isAxiosError(err)) {
@@ -68,8 +72,10 @@ export function StaffProfileSetupPage() {
   const [compressingSide, setCompressingSide] = useState<'FRONT' | 'BACK' | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     Promise.all([staffApi.getMyProfile(), addressApi.listServiceZones(), consentApi.listMine(true)])
       .then(([p, zs, consents]) => {
+        if (cancelled) return;
         setProfile(p);
         setZones(zs);
         setConsentActive(consents.some((c) => c.consentType === 'CCCD' && !c.revokedAt));
@@ -83,9 +89,27 @@ export function StaffProfileSetupPage() {
           navigate('/staff', { replace: true });
         }
       })
-      .catch(() => toast.error('Không tải được hồ sơ kỹ thuật viên'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!cancelled) toast.error('Không tải được hồ sơ kỹ thuật viên');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [navigate]);
+
+  // Thu hồi blob URL của ảnh CCCD khi đổi ảnh hoặc rời trang.
+  useEffect(() => {
+    const url = frontImage?.previewUrl;
+    return () => revokePreviewUrl(url);
+  }, [frontImage?.previewUrl]);
+
+  useEffect(() => {
+    const url = backImage?.previewUrl;
+    return () => revokePreviewUrl(url);
+  }, [backImage?.previewUrl]);
 
   const toggleSpecialty = (value: string) => {
     setSpecialties((prev) =>
@@ -107,7 +131,7 @@ export function StaffProfileSetupPage() {
     }
     setCompressingSide(side);
     try {
-      const res = await compressImage(file, 1600, 0.82);
+      const res = await compressImage(file);
       if (side === 'FRONT') setFrontImage(res);
       else setBackImage(res);
       toast.success(
@@ -246,62 +270,69 @@ export function StaffProfileSetupPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center text-sm text-slate-500">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 text-sm text-slate-500">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
         Đang tải hồ sơ...
       </div>
     );
   }
 
+  const emailMatchesSaved =
+    email.trim().toLowerCase() === (profile?.email || '').trim().toLowerCase();
+
   return (
-    <div className="min-h-[100dvh] bg-slate-200/70">
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[520px] flex-col bg-slate-50 shadow-sm">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 pt-[env(safe-area-inset-top)]">
-          <div>
-            <h1 className="text-base font-bold text-slate-900">Hoàn thiện hồ sơ kỹ thuật viên</h1>
-            {profile?.staffCode && (
-              <p className="text-[11px] text-slate-500">
-                Mã thợ: {profile.staffCode} · SĐT: {profile.phoneNumber}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => logout(false)}
-            className="text-xs font-semibold text-slate-500 hover:text-slate-800"
-          >
-            Đăng xuất
-          </button>
-        </header>
+    <div className="min-h-[100dvh] bg-slate-100 sm:px-4 sm:py-6">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 shadow-sm sm:min-h-0 sm:rounded-[28px] sm:border sm:border-slate-200/80 sm:shadow-xl">
+        <MobileHeader
+          title="Hoàn thiện hồ sơ"
+          subtitle={
+            profile?.staffCode ? `Mã thợ: ${profile.staffCode} · SĐT: ${profile.phoneNumber}` : undefined
+          }
+          right={
+            <button
+              type="button"
+              onClick={() => void logout(false)}
+              className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+            >
+              Đăng xuất
+            </button>
+          }
+        />
 
         <main className="flex-1 space-y-4 px-4 pt-4 pb-10">
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12px] text-amber-800">
-            Tài khoản được cấp bởi quản trị viên chỉ gồm SĐT + mật khẩu tạm. Bạn cần tự khai thông tin cá
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
+            Tài khoản do quản trị viên cấp chỉ gồm SĐT + mật khẩu tạm. Bạn cần tự khai thông tin cá
             nhân và CCCD để quản trị viên duyệt trước khi có thể mở ca trực.
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* 1. Consent CCCD */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4">
-              <h2 className="text-sm font-bold text-slate-900">1. Đồng ý xử lý dữ liệu CCCD</h2>
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">
+                  1
+                </span>
+                Đồng ý xử lý dữ liệu CCCD
+              </h2>
               {consentActive ? (
-                <p className="mt-2 rounded-lg bg-green-50 px-3 py-2 text-xs font-semibold text-green-700">
+                <p className="mt-3 rounded-xl bg-green-50 px-3.5 py-2.5 text-xs font-medium text-green-700">
                   Bạn đã đồng ý chính sách xử lý dữ liệu CCCD (đã ghi nhận policy_version, accepted_at).
                 </p>
               ) : (
-                <div className="mt-2 space-y-2 text-[12px] leading-relaxed text-slate-600">
+                <div className="mt-3 space-y-3 text-xs leading-relaxed text-slate-600">
                   <p>
                     Số CCCD của bạn được mã hóa AES-256-GCM và băm HMAC-SHA256; hệ thống chỉ hiển thị dạng
                     che. Ảnh CCCD được lưu tạm ở vùng mã hóa riêng và tự xóa sau khi duyệt/từ chối hoặc tối
                     đa 7 ngày. Bạn có thể thu hồi đồng ý bất cứ lúc nào.
                   </p>
-                  <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 p-3">
+                  <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
                     <Checkbox
                       id="consent-cccd"
                       checked={consentChecked}
                       onCheckedChange={(v) => setConsentChecked(v === true)}
+                      className="mt-0.5 h-[18px] w-[18px] rounded-md border-slate-300 data-checked:border-blue-600 data-checked:bg-blue-600"
                     />
-                    <Label htmlFor="consent-cccd" className="text-xs font-medium text-slate-700">
+                    <Label htmlFor="consent-cccd" className="cursor-pointer text-xs leading-relaxed font-medium text-slate-700">
                       Tôi đồng ý xử lý số CCCD và ảnh CCCD theo chính sách bảo mật dữ liệu cá nhân (Luật
                       91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP).
                     </Label>
@@ -311,23 +342,30 @@ export function StaffProfileSetupPage() {
             </section>
 
             {/* 2. Thông tin cá nhân & chuyên môn */}
-            <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-              <h2 className="text-sm font-bold text-slate-900">2. Thông tin cá nhân &amp; chuyên môn</h2>
+            <section className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">
+                  2
+                </span>
+                Thông tin cá nhân &amp; chuyên môn
+              </h2>
 
-              <div className="space-y-1">
-                <Label htmlFor="staff-fullname" className="text-xs font-semibold text-slate-700">
-                  Họ và tên *
+              <div className="space-y-1.5">
+                <Label htmlFor="staff-fullname" className={FIELD_LABEL_CLASS}>
+                  Họ và tên <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="staff-fullname"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Nguyễn Văn A"
+                  autoComplete="name"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="staff-email" className="text-xs font-semibold text-slate-700">
+              <div className="space-y-1.5">
+                <Label htmlFor="staff-email" className={FIELD_LABEL_CLASS}>
                   Email <span className="text-red-500">*</span>
                 </Label>
                 <Input
@@ -336,15 +374,17 @@ export function StaffProfileSetupPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="tho@example.com"
+                  autoComplete="email"
+                  className={FIELD_INPUT_CLASS}
                 />
                 {emailVerified ? (
-                  <p className="rounded-lg bg-green-50 px-3 py-2 text-[11px] font-semibold text-green-700">
+                  <p className="rounded-xl bg-green-50 px-3 py-2.5 text-xs font-medium text-green-700">
                     Email đã được xác minh.
                   </p>
                 ) : (
-                  <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
-                    <p className="text-[11px] leading-relaxed text-amber-800">
-                      {email.trim().toLowerCase() !== (profile?.email || '').trim().toLowerCase()
+                  <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                    <p className="text-xs leading-relaxed text-amber-800">
+                      {!emailMatchesSaved
                         ? 'Email đã thay đổi. Bấm "Gửi hồ sơ & CCCD" để lưu email và nhận mã xác minh mới tại hộp thư này.'
                         : 'Email chưa xác minh. Gửi hồ sơ (hoặc bấm gửi lại mã) để nhận mã 6 chữ số hiệu lực 10 phút tại hộp thư này. Hồ sơ chỉ hoàn tất sau khi email được xác minh.'}
                     </p>
@@ -352,20 +392,18 @@ export function StaffProfileSetupPage() {
                       <Input
                         id="staff-email-code"
                         inputMode="numeric"
+                        autoComplete="one-time-code"
                         maxLength={6}
                         placeholder="Mã 6 số"
-                        className="h-9 flex-1 bg-white text-center font-mono text-sm tracking-[0.3em]"
+                        className="h-11 flex-1 rounded-xl border-amber-200 bg-white text-center font-mono text-base tracking-[0.25em]"
                         value={verifyCode}
                         onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, ''))}
                       />
                       <Button
                         type="button"
-                        disabled={
-                          verifyingEmail ||
-                          email.trim().toLowerCase() !== (profile?.email || '').trim().toLowerCase()
-                        }
-                        onClick={handleVerifyEmail}
-                        className="h-9 rounded-lg bg-blue-600 px-3 text-xs font-semibold hover:bg-blue-700"
+                        disabled={verifyingEmail || !emailMatchesSaved}
+                        onClick={() => void handleVerifyEmail()}
+                        className="h-11 shrink-0 rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700"
                       >
                         {verifyingEmail && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
                         Xác minh
@@ -373,12 +411,9 @@ export function StaffProfileSetupPage() {
                     </div>
                     <button
                       type="button"
-                      disabled={
-                        sendingCode ||
-                        email.trim().toLowerCase() !== (profile?.email || '').trim().toLowerCase()
-                      }
-                      onClick={handleResendEmailCode}
-                      className="text-[11px] font-semibold text-blue-600 hover:underline disabled:opacity-60"
+                      disabled={sendingCode || !emailMatchesSaved}
+                      onClick={() => void handleResendEmailCode()}
+                      className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-60"
                     >
                       {sendingCode ? 'Đang gửi lại mã...' : 'Gửi lại mã xác minh'}
                     </button>
@@ -386,15 +421,15 @@ export function StaffProfileSetupPage() {
                 )}
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="staff-level" className="text-xs font-semibold text-slate-700">
+              <div className="space-y-1.5">
+                <Label htmlFor="staff-level" className={FIELD_LABEL_CLASS}>
                   Cấp bậc
                 </Label>
                 <select
                   id="staff-level"
                   value={level}
                   onChange={(e) => setLevel(e.target.value)}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   {SELF_SELECTABLE_LEVELS.map((l) => (
                     <option key={l.value} value={l.value}>
@@ -407,64 +442,88 @@ export function StaffProfileSetupPage() {
                     </option>
                   )}
                 </select>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs leading-relaxed text-slate-500">
                   Kỹ thuật viên chỉ tự chọn LEVEL_1 hoặc LEVEL_2. Cấp LEVEL_3 (Trưởng nhóm) do quản trị
                   viên phân cấp.
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Chuyên môn thiết bị *</Label>
+              <div className="space-y-2">
+                <Label className={FIELD_LABEL_CLASS}>Chuyên môn thiết bị *</Label>
                 <div className="grid grid-cols-2 gap-2">
-                  {DEVICE_OPTIONS.map((d) => (
-                    <label
-                      key={d.value}
-                      className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-700"
-                    >
-                      <Checkbox
-                        checked={specialties.includes(d.value)}
-                        onCheckedChange={() => toggleSpecialty(d.value)}
-                      />
-                      {d.label}
-                    </label>
-                  ))}
+                  {DEVICE_OPTIONS.map((d) => {
+                    const checked = specialties.includes(d.value);
+                    const inputId = `spec-${d.value}`;
+                    return (
+                      <div
+                        key={d.value}
+                        className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${
+                          checked
+                            ? 'border-blue-200 bg-blue-50/60'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <Checkbox
+                          id={inputId}
+                          checked={checked}
+                          onCheckedChange={() => toggleSpecialty(d.value)}
+                          className="h-[18px] w-[18px] rounded-md border-slate-300 data-checked:border-blue-600 data-checked:bg-blue-600"
+                        />
+                        <Label
+                          htmlFor={inputId}
+                          className="cursor-pointer text-sm font-medium text-slate-700"
+                        >
+                          {d.label}
+                        </Label>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Khu vực phục vụ *</Label>
+              <div className="space-y-2">
+                <Label className={FIELD_LABEL_CLASS}>Khu vực phục vụ *</Label>
                 <div className="flex flex-wrap gap-2">
-                  {zones.map((z) => (
-                    <button
-                      key={z.id}
-                      type="button"
-                      onClick={() => toggleZone(z.id)}
-                      className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${
-                        zoneIds.includes(z.id)
-                          ? 'border-blue-300 bg-blue-50 text-blue-700'
-                          : 'border-slate-200 bg-white text-slate-600'
-                      }`}
-                    >
-                      {z.name}
-                    </button>
-                  ))}
+                  {zones.map((z) => {
+                    const selected = zoneIds.includes(z.id);
+                    return (
+                      <button
+                        key={z.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleZone(z.id)}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          selected
+                            ? 'border-blue-300 bg-blue-50 text-blue-700'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {z.name}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </section>
 
             {/* 3. CCCD */}
-            <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-              <h2 className="text-sm font-bold text-slate-900">3. CCCD (mã hóa &amp; ảnh tạm)</h2>
+            <section className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">
+                  3
+                </span>
+                CCCD (mã hóa &amp; ảnh tạm)
+              </h2>
 
               {profile?.cccdStatus === 'REJECTED' && (
-                <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+                <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-700">
                   CCCD trước đó bị từ chối. Vui lòng kiểm tra lại số CCCD/ảnh và gửi lại.
                 </p>
               )}
 
-              <div className="space-y-1">
-                <Label htmlFor="staff-cccd" className="text-xs font-semibold text-slate-700">
-                  Số CCCD (12 chữ số) *
+              <div className="space-y-1.5">
+                <Label htmlFor="staff-cccd" className={FIELD_LABEL_CLASS}>
+                  Số CCCD (12 chữ số) <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="staff-cccd"
@@ -473,9 +532,10 @@ export function StaffProfileSetupPage() {
                   value={cccdNumber}
                   onChange={(e) => setCccdNumber(e.target.value.replace(/\D/g, ''))}
                   placeholder="001200012345"
+                  className={`${FIELD_INPUT_CLASS} font-mono tracking-wider`}
                 />
                 {profile?.cccdMasked && (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     Số đã lưu (che): <span className="font-mono">{profile.cccdMasked}</span>
                   </p>
                 )}
@@ -485,33 +545,52 @@ export function StaffProfileSetupPage() {
                 {(['FRONT', 'BACK'] as const).map((side) => {
                   const img = side === 'FRONT' ? frontImage : backImage;
                   const hasTemp = side === 'FRONT' ? profile?.hasTempFrontPhoto : profile?.hasTempBackPhoto;
+                  const sideLabel = side === 'FRONT' ? 'mặt trước' : 'mặt sau';
                   return (
                     <div key={side} className="space-y-1.5">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Ảnh {side === 'FRONT' ? 'mặt trước' : 'mặt sau'} *
+                      <Label className={FIELD_LABEL_CLASS}>
+                        Ảnh {sideLabel} <span className="text-red-500">*</span>
                       </Label>
-                      <label className="relative flex h-24 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-[11px] text-slate-500">
+                      <label
+                        className={`relative flex h-28 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border border-dashed bg-slate-50 transition-colors hover:border-blue-400 ${
+                          img ? 'border-blue-300' : 'border-slate-300'
+                        }`}
+                      >
                         {compressingSide === side ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
                         ) : img?.previewUrl ? (
-                          <img src={img.previewUrl} alt={side} className="h-full w-full object-cover" />
+                          <>
+                            <img
+                              src={img.previewUrl}
+                              alt={`CCCD ${sideLabel}`}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute right-1.5 bottom-1.5 rounded-md bg-slate-900/70 px-1.5 py-0.5 text-[11px] font-medium text-white">
+                              Đổi ảnh
+                            </span>
+                          </>
                         ) : (
-                          <span className="flex flex-col items-center gap-1">
-                            <Upload className="h-4 w-4" />
+                          <span className="flex flex-col items-center gap-1.5 px-2 text-center text-xs text-slate-500">
+                            <Upload className="h-5 w-5 text-slate-400" />
                             {hasTemp ? 'Đã tải ảnh — chọn để thay' : 'Chọn ảnh'}
                           </span>
                         )}
                         <input
                           type="file"
                           accept="image/*"
-                          className="hidden"
-                          onChange={(e) => handlePickPhoto(side, e)}
+                          className="sr-only"
+                          disabled={compressingSide !== null}
+                          onChange={(e) => void handlePickPhoto(side, e)}
                         />
                       </label>
-                      {img && (
-                        <p className="text-[10px] text-green-700">
+                      {img ? (
+                        <p className="text-xs font-medium text-green-700">
                           Đã nén {img.width}×{img.height}px ({formatFileSize(img.compressedSizeBytes)})
                         </p>
+                      ) : hasTemp ? (
+                        <p className="text-xs text-slate-500">Đã có ảnh tạm trên hệ thống</p>
+                      ) : (
+                        <p className="text-xs text-slate-400">Tự nén cạnh dài ≤ 1600px</p>
                       )}
                     </div>
                   );
@@ -522,7 +601,7 @@ export function StaffProfileSetupPage() {
             <Button
               type="submit"
               disabled={saving}
-              className="h-12 w-full rounded-[10px] bg-blue-600 text-sm font-semibold hover:bg-blue-700"
+              className="h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Gửi hồ sơ &amp; CCCD

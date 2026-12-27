@@ -147,7 +147,7 @@ HomeSOS247/
 
 ### Yêu cầu
 
-- Git, Docker, Docker Compose, JDK 21, Node.js (LTS), Python 3.12, Android SDK (`adb`), `pandoc` (tùy chọn).
+- Git, Docker, Docker Compose, JDK 21, Node.js LTS (`>= 22.12` cho `client-app`), Python 3.12, Android SDK (`adb`), `pandoc` (tùy chọn).
 
 ### Khởi chạy nhanh
 
@@ -168,9 +168,14 @@ docker compose ps
 docker compose down -v
 # Lưu ý: volume tạo bởi Postgres 16 không dùng được với pg17 — phải down -v khi nâng cấp từ pg16
 
-# Frontend dev & build Android APK (trỏ VITE_API_BASE_URL về HTTPS VPS)
-cd client-app && npm install && npm run dev
-npm run build && npx cap sync android
+# Frontend Mobile + Web Admin (Node.js >= 22.12)
+cd client-app && npm install
+cp .env.mobile.example .env.mobile   # APK gọi API HTTPS staging (VITE_API_BASE_URL=https://staging.homesos247.vn)
+cp .env.admin.example .env.admin     # Web Admin cùng origin Nginx (để trống VITE_API_BASE_URL)
+npm run dev:mobile                   # hoặc npm run dev:admin
+npm run build:staging                # tách output: dist/mobile + dist/admin (không ghi đè nhau)
+npm run lint && npm run test
+npm run cap:sync                     # build:mobile + npx cap sync android
 cd android && ./gradlew assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -234,7 +239,7 @@ location /uploads/ {
 | `homesos-payment` (`payment-service`) | `448 MB` | `512 MB` | Cùng cờ JVM + HikariCP `5` |
 | `homesos-gateway` (`api-gateway`) | `256 MB` | `384 MB` | WebFlux non-blocking (`-Xmx96m -XX:MaxMetaspaceSize=80m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m -Xss256k -XX:+UseSerialGC`) |
 | `homesos-ai` (`ai-assistant-service`) | `320 MB` | `384 MB` | 1 Uvicorn worker (`--workers 1`), không ONNX |
-| `homesos-nginx` (Reverse Proxy 80/443) | `64 MB` | `96 MB` | `nginx:1.27-alpine`, serve static `client-app/dist` |
+| `homesos-nginx` (Reverse Proxy 80/443) | `64 MB` | `96 MB` | `nginx:1.27-alpine`, serve static `client-app/dist/admin` |
 | **Tổng giới hạn toàn hệ thống (7 container)** | **2.368 MB (~2,31 GB)** | **—** | Đạt chuẩn `< 2,5 GB / 4 GB` (dư ~1,69 GB cho OS Linux, Docker Daemon & buffer) |
 
 > Base compose hiện đã bật đủ 6 container (`postgres`, `user-staff`, `commerce`, `payment`, `gateway`, `ai`) = **2.304 MB**; bật thêm production overlay `homesos-nginx` = **2.368 MB**. Production overlay reset toàn bộ port nội bộ, chỉ Nginx mở `80/443`.
@@ -265,7 +270,7 @@ location /uploads/ {
 ```bash
 cd backend && ./gradlew test
 cd ai-assistant-service && pytest
-cd client-app && npm run build && npx cap sync android
+cd client-app && npm run lint && npm run test && npm run build:staging && npx cap sync android
 # Sau khi docker compose up -d:
 bash infra/scripts/smoke-services.sh
 ```
@@ -322,7 +327,7 @@ Kế hoạch **8 Sprint (40 ngày làm việc — 29 task: `21 MUST / 63đ [75,9
 | Danh sách 29 Task (8 Sprint Solo) | `docs/Danh_sach_task.xlsx` |
 | Kế hoạch nâng cấp bảo mật & xác minh email | `docs/ke_hoach_nang_cap_security_config.md` |
 | Báo cáo tiến độ Task 5 (Ngày 7–8) | `docs/bao_cao_tien_do_ngay7_8.md` |
-| Rà soát & đề xuất Task Ngày 9 (client-app) | `docs/bao_cao_ra_soat_ngay9_client_app.md` |
+| Rà soát, xử lý khoảng trống & báo cáo Task Ngày 9 (client-app) | `docs/bao_cao_ra_soat_ngay9_client_app.md` |
 | Architecture Decision Records | `docs/adr/` |
 | Hợp đồng dùng chung & Hạ tầng | `contracts/`, `infra/` |
 

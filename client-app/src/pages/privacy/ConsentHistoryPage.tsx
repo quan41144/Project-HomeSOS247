@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, Loader2 } from 'lucide-react';
+import { FileText, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { consentApi } from '@/services/consentApi';
 import type { ConsentRecord, ConsentType } from '@/services/consentApi';
+import { MobileHeader } from '@/components/layout/MobileHeader';
 
 const CONSENT_TITLES: Record<ConsentType, string> = {
   SELFIE: 'Xác minh điểm danh',
@@ -15,6 +16,7 @@ const CONSENT_TITLES: Record<ConsentType, string> = {
 function formatDateTime(iso?: string | null) {
   if (!iso) return '—';
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
@@ -41,7 +43,21 @@ export function ConsentHistoryPage() {
   };
 
   useEffect(() => {
-    loadHistory();
+    let cancelled = false;
+    consentApi
+      .listMine(false)
+      .then((data) => {
+        if (!cancelled) setRecords(data);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Không tải được lịch sử đồng ý chính sách');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleRevoke = async (type: ConsentType) => {
@@ -59,18 +75,9 @@ export function ConsentHistoryPage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-4 pt-[env(safe-area-inset-top)]">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-900"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <h1 className="text-base font-bold text-slate-900">Lịch sử đồng ý chính sách</h1>
-      </header>
+      <MobileHeader title="Lịch sử đồng ý chính sách" onBack={() => navigate(-1)} />
 
-      <main className="flex-1 space-y-3.5 px-4 pt-4 pb-6">
+      <main className="flex-1 space-y-3 px-4 pt-4 pb-6">
         <p className="text-xs text-slate-500">
           Chứng cứ đồng ý &amp; thu hồi theo Luật 91/2025/QH15
         </p>
@@ -81,55 +88,66 @@ export function ConsentHistoryPage() {
             Đang tải...
           </div>
         ) : records.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-10 text-center text-xs text-slate-500">
-            Chưa có bản ghi đồng ý chính sách nào.
+          <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+              <FileText className="h-5 w-5" />
+            </span>
+            <p className="mt-3 text-sm font-medium text-slate-600">
+              Chưa có bản ghi đồng ý chính sách nào.
+            </p>
           </div>
         ) : (
-          records.map((rec) => {
-            const isActive = !rec.revokedAt;
-            return (
-              <div
-                key={rec.id}
-                className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4"
-              >
-                <p className="text-sm font-bold text-slate-900">
-                  {CONSENT_TITLES[rec.consentType] || rec.consentType}
-                </p>
-
-                <div>
-                  {isActive ? (
-                    <span className="inline-block rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-green-600">
-                      Đang hiệu lực
-                    </span>
-                  ) : (
-                    <span className="inline-block rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
-                      Đã thu hồi
-                    </span>
-                  )}
-                </div>
-
-                <div className="space-y-0.5 text-xs text-slate-600">
-                  <p>Xác nhận: {formatDateTime(rec.acceptedAt)}</p>
-                  {rec.revokedAt && (
-                    <p className="text-slate-500">Thu hồi: {formatDateTime(rec.revokedAt)}</p>
-                  )}
-                </div>
-
-                {isActive && (
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      disabled={busyType === rec.consentType}
-                      onClick={() => handleRevoke(rec.consentType)}
-                      className="text-xs font-bold text-red-600 hover:underline disabled:opacity-50"
-                    >
-                      {busyType === rec.consentType ? 'Đang xử lý...' : 'Thu hồi quyền này'}
-                    </button>
+          <div className="space-y-3">
+            {records.map((rec) => {
+              const isActive = !rec.revokedAt;
+              return (
+                <article
+                  key={rec.id}
+                  className={`space-y-2.5 rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+                    isActive ? 'border-green-200' : 'border-slate-200/80'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {CONSENT_TITLES[rec.consentType] || rec.consentType}
+                    </p>
+                    {isActive ? (
+                      <span className="shrink-0 rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                        Đang hiệu lực
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                        Đã thu hồi
+                      </span>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })
+
+                  <div className="space-y-1 text-xs text-slate-600">
+                    <p>
+                      Phiên bản: <span className="font-medium text-slate-800">{rec.policyVersion}</span>
+                    </p>
+                    <p>Xác nhận: {formatDateTime(rec.acceptedAt)}</p>
+                    {rec.revokedAt && (
+                      <p className="text-slate-500">Thu hồi: {formatDateTime(rec.revokedAt)}</p>
+                    )}
+                  </div>
+
+                  {isActive && (
+                    <div className="flex justify-end border-t border-slate-100 pt-2.5">
+                      <button
+                        type="button"
+                        disabled={busyType === rec.consentType}
+                        onClick={() => void handleRevoke(rec.consentType)}
+                        className="rounded-lg px-2 py-1 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+                      >
+                        {busyType === rec.consentType ? 'Đang xử lý...' : 'Thu hồi quyền này'}
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
         )}
       </main>
     </div>

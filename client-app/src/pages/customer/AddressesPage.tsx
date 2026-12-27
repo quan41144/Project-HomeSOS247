@@ -1,17 +1,36 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, Loader2, MapPin, Search, X } from 'lucide-react';
+import {
+  Check,
+  Loader2,
+  MapPin,
+  Pencil,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
 import { addressApi } from '@/services/addressApi';
 import type { CustomerAddress, WardItem } from '@/services/addressApi';
+import { formatWardSubtitle } from '@/lib/addressFormat';
+import { MobileHeader } from '@/components/layout/MobileHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
-function getOldDistrict(item: { oldDistrictName?: string | null; legacyDistrict?: string | null }) {
-  return item.oldDistrictName || item.legacyDistrict || '';
-}
+const FIELD_LABEL_CLASS = 'text-xs font-semibold text-slate-700';
+const FIELD_INPUT_CLASS = 'h-11 rounded-xl border-slate-300 text-base';
 
 export function AddressesPage() {
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
@@ -31,6 +50,12 @@ export function AddressesPage() {
   const [recipientPhone, setRecipientPhone] = useState('');
   const [isDefault, setIsDefault] = useState(false);
 
+  const [deleteTarget, setDeleteTarget] = useState<CustomerAddress | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const trimmedQuery = wardQuery.trim();
+  const selectedMatchesQuery = !!selectedWard && selectedWard.name === trimmedQuery;
+
   const loadAddresses = async () => {
     try {
       const list = await addressApi.listMine();
@@ -43,29 +68,50 @@ export function AddressesPage() {
   };
 
   useEffect(() => {
-    loadAddresses();
+    let cancelled = false;
+    addressApi
+      .listMine()
+      .then((list) => {
+        if (!cancelled) setAddresses(list);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Không tải được sổ địa chỉ');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (!sheetOpen) return;
+    if (!sheetOpen || selectedMatchesQuery) return;
+
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setSearchingWards(true);
       try {
-        const res = await addressApi.searchWards(wardQuery);
-        setWardOptions(res);
+        const res = await addressApi.searchWards(trimmedQuery);
+        if (!cancelled) setWardOptions(res);
       } catch {
-        setWardOptions([]);
+        if (!cancelled) setWardOptions([]);
       } finally {
-        setSearchingWards(false);
+        if (!cancelled) setSearchingWards(false);
       }
     }, 300);
-    return () => clearTimeout(timer);
-  }, [wardQuery, sheetOpen]);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery, sheetOpen, selectedMatchesQuery]);
 
   const openCreateSheet = () => {
     setEditingId(null);
     setSelectedWard(null);
     setWardQuery('');
+    setWardOptions([]);
     setStreetDetail('');
     setRecipientName('');
     setRecipientPhone('');
@@ -80,15 +126,24 @@ export function AddressesPage() {
       code: '',
       name: addr.wardName,
       oldDistrictName: addr.oldDistrictName,
+      legacyDistrict: addr.legacyDistrict,
       serviceZoneId: addr.serviceZoneId,
       serviceZoneName: addr.serviceZoneName,
     });
     setWardQuery(addr.wardName);
+    setWardOptions([]);
     setStreetDetail(addr.streetDetail);
     setRecipientName(addr.recipientName);
     setRecipientPhone(addr.recipientPhone);
     setIsDefault(addr.isDefault);
     setSheetOpen(true);
+  };
+
+  const handleWardQueryChange = (value: string) => {
+    setWardQuery(value);
+    if (selectedWard && value.trim() !== selectedWard.name) {
+      setSelectedWard(null);
+    }
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -147,33 +202,41 @@ export function AddressesPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm('Bạn có chắc muốn xóa địa chỉ này?')) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await addressApi.remove(id);
+      await addressApi.remove(deleteTarget.id);
       toast.success('Đã xóa địa chỉ');
+      setDeleteTarget(null);
       await loadAddresses();
     } catch {
       toast.error('Không thể xóa địa chỉ');
+    } finally {
+      setDeleting(false);
     }
   };
 
+  const selectedWardSubtitle = selectedWard ? formatWardSubtitle(selectedWard) : '';
+
   return (
     <div className="flex flex-1 flex-col">
-      {/* Header giống màn 06 */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 pt-[env(safe-area-inset-top)]">
-        <h1 className="text-base font-bold text-slate-900">Sổ địa chỉ của tôi</h1>
-        <button
-          type="button"
-          onClick={openCreateSheet}
-          className="rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700"
-        >
-          + Thêm mới
-        </button>
-      </header>
+      <MobileHeader
+        title="Sổ địa chỉ của tôi"
+        right={
+          <Button
+            type="button"
+            onClick={openCreateSheet}
+            className="h-9 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            Thêm mới
+          </Button>
+        }
+      />
 
-      <main className="flex-1 space-y-3.5 px-4 pt-4 pb-6">
-        <p className="text-xs font-semibold text-slate-500">
+      <main className="flex-1 space-y-3 px-4 pt-4 pb-6">
+        <p className="text-xs font-medium text-slate-500">
           {addresses.length} địa chỉ tại TP. Hà Nội
         </p>
 
@@ -184,195 +247,223 @@ export function AddressesPage() {
           </div>
         ) : addresses.length === 0 ? (
           <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
-            <MapPin className="mb-2 h-8 w-8 text-slate-300" />
-            <p className="text-sm font-semibold text-slate-700">Chưa có địa chỉ nào</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Bấm "+ Thêm mới" để lưu địa chỉ Phường/Xã Hà Nội của bạn.
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+              <MapPin className="h-5 w-5" />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-slate-900">Chưa có địa chỉ nào</p>
+            <p className="mt-1 max-w-[260px] text-xs leading-relaxed text-slate-500">
+              Bấm "Thêm mới" để lưu địa chỉ Phường/Xã Hà Nội của bạn.
             </p>
           </div>
         ) : (
-          <div className="space-y-3.5">
+          <div className="space-y-3">
             {addresses.map((addr) => {
-              const oldDist = getOldDistrict(addr);
-              const subPill = [oldDist ? `${oldDist} cũ` : '', addr.serviceZoneName]
-                .filter(Boolean)
-                .join(' · ');
-
+              const subtitle = formatWardSubtitle(addr);
               return (
-                <div
+                <article
                   key={addr.id}
-                  className={`rounded-[14px] border bg-white p-4 ${
-                    addr.isDefault ? 'border-blue-300' : 'border-slate-200'
+                  className={`rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+                    addr.isDefault ? 'border-blue-300' : 'border-slate-200/80'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-sm">
-                      <span className="font-bold text-slate-900">{addr.recipientName}</span>
-                      <span className="ml-1.5 text-xs font-medium text-slate-500">
-                        · {addr.recipientPhone}
-                      </span>
-                    </p>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {addr.recipientName}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">{addr.recipientPhone}</p>
+                    </div>
                     {addr.isDefault && (
-                      <span className="shrink-0 rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-green-600">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                        <Star className="h-3 w-3 fill-current" />
                         Mặc định
                       </span>
                     )}
                   </div>
 
-                  <p className="mt-2 text-[13px] font-medium text-slate-700">{addr.streetDetail}</p>
-                  <p className="mt-1 text-[12.5px] font-semibold text-slate-900">
-                    {addr.wardName}, TP. Hà Nội
-                  </p>
+                  <div className="mt-3 space-y-0.5">
+                    <p className="text-sm text-slate-700">{addr.streetDetail}</p>
+                    <p className="text-sm font-semibold text-slate-900">
+                      {addr.wardName}, TP. Hà Nội
+                    </p>
+                  </div>
 
-                  {subPill && (
-                    <span className="mt-2 inline-block rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
-                      {subPill}
-                    </span>
+                  {subtitle && (
+                    <p className="mt-2 inline-flex rounded-lg bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
+                      {subtitle}
+                    </p>
                   )}
 
-                  <div className="mt-3.5 flex items-center gap-4 border-t border-slate-100 pt-3 text-[12.5px] font-semibold">
+                  <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-3">
                     {!addr.isDefault && (
                       <button
                         type="button"
-                        onClick={() => handleSetDefault(addr)}
-                        className="text-green-600 hover:underline"
+                        onClick={() => void handleSetDefault(addr)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-green-700 transition-colors hover:bg-green-50"
                       >
+                        <Star className="h-3.5 w-3.5" />
                         Đặt mặc định
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => openEditSheet(addr)}
-                      className="text-blue-600 hover:underline"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50"
                     >
+                      <Pencil className="h-3.5 w-3.5" />
                       Chỉnh sửa
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDelete(addr.id)}
-                      className="text-red-600 hover:underline"
+                      onClick={() => setDeleteTarget(addr)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
                     >
-                      Xóa địa chỉ
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Xóa
                     </button>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
         )}
       </main>
 
-      {/* Bottom Sheet giống màn 07 */}
-      {sheetOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45">
-          <div className="max-h-[90dvh] w-full max-w-[480px] overflow-y-auto rounded-t-[20px] bg-white pb-[env(safe-area-inset-bottom)]">
-            <div className="flex justify-center pt-2.5">
-              <div className="h-1 w-11 rounded-full bg-slate-300" />
+      {/* Bottom sheet thêm / sửa địa chỉ */}
+      <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
+        <DialogContent variant="sheet" showCloseButton={false}>
+          <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
+            <div className="shrink-0 border-b border-slate-200/80">
+              <div className="flex justify-center pt-2.5">
+                <div className="h-1 w-10 rounded-full bg-slate-300" />
+              </div>
+              <div className="flex items-center justify-between px-5 pt-2 pb-3">
+                <DialogHeader>
+                  <DialogTitle>{editingId ? 'Chỉnh sửa địa chỉ' : 'Thêm địa chỉ mới'}</DialogTitle>
+                </DialogHeader>
+                <button
+                  type="button"
+                  onClick={() => setSheetOpen(false)}
+                  aria-label="Đóng biểu mẫu địa chỉ"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-              <h2 className="text-[17px] font-bold text-slate-900">
-                {editingId ? 'Chỉnh sửa địa chỉ' : 'Thêm địa chỉ mới'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSheetOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSave} className="space-y-3.5 px-5 py-4">
-              {/* Tìm kiếm Phường / Xã Hà Nội */}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="ward-search" className={FIELD_LABEL_CLASS}>
                   Phường / Xã Hà Nội <span className="text-red-500">*</span>
                 </Label>
                 <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-blue-600" />
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <Input
-                    placeholder="Gõ tên phường hoặc quận cũ (vd: Hà Đông)..."
-                    className="h-[42px] rounded-[10px] border-2 border-blue-600 pl-9 text-sm focus-visible:ring-0"
+                    id="ward-search"
+                    placeholder="Gõ tên phường hoặc quận cũ (vd: Hà Đông)"
+                    className="h-11 rounded-xl border-slate-300 pl-9 text-base"
                     value={wardQuery}
-                    onChange={(e) => setWardQuery(e.target.value)}
+                    onChange={(e) => handleWardQueryChange(e.target.value)}
+                    autoComplete="off"
                   />
                 </div>
 
-                {/* Danh sách gợi ý giống màn 07 */}
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-300 bg-white p-1.5">
-                  {searchingWards ? (
-                    <p className="py-3 text-center text-xs text-slate-400">Đang tìm Phường/Xã...</p>
-                  ) : wardOptions.length === 0 ? (
-                    <p className="py-3 text-center text-xs text-slate-400">
-                      Không tìm thấy Phường/Xã phù hợp
-                    </p>
-                  ) : (
-                    wardOptions.map((w) => {
-                      const picked = selectedWard?.id === w.id;
-                      const oldDist = getOldDistrict(w);
-                      const sub = [oldDist ? `${oldDist} cũ` : '', w.serviceZoneName]
-                        .filter(Boolean)
-                        .join(' · ');
-
-                      return (
-                        <button
-                          key={w.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedWard(w);
-                            setWardQuery(w.name);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left ${
-                            picked ? 'bg-blue-50' : 'hover:bg-slate-50'
-                          }`}
-                        >
-                          <div>
-                            <p
-                              className={`text-[13px] ${
-                                picked ? 'font-bold text-blue-600' : 'font-semibold text-slate-900'
-                              }`}
-                            >
-                              {w.name}
-                            </p>
-                            {sub && <p className="text-[11px] text-slate-500">{sub}</p>}
-                          </div>
-                          {picked && <Check className="h-4 w-4 shrink-0 text-blue-600" />}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
+                {selectedWard && selectedMatchesQuery ? (
+                  <div className="mt-2 flex items-start justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900">{selectedWard.name}</p>
+                      {selectedWardSubtitle && (
+                        <p className="mt-0.5 text-xs text-slate-600">{selectedWardSubtitle}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedWard(null);
+                        setWardQuery('');
+                      }}
+                      className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100"
+                    >
+                      Đổi
+                    </button>
+                  </div>
+                ) : (
+                  <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5">
+                    {searchingWards ? (
+                      <p className="flex items-center justify-center gap-2 py-4 text-xs text-slate-500">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Đang tìm Phường/Xã...
+                      </p>
+                    ) : wardOptions.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-500">
+                        Không tìm thấy Phường/Xã phù hợp
+                      </p>
+                    ) : (
+                      wardOptions.map((w) => {
+                        const picked = selectedWard?.id === w.id;
+                        const sub = formatWardSubtitle(w);
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedWard(w);
+                              setWardQuery(w.name);
+                            }}
+                            className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
+                              picked ? 'bg-blue-50' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p
+                                className={`truncate text-sm ${
+                                  picked
+                                    ? 'font-semibold text-blue-700'
+                                    : 'font-medium text-slate-900'
+                                }`}
+                              >
+                                {w.name}
+                              </p>
+                              {sub && <p className="mt-0.5 truncate text-xs text-slate-500">{sub}</p>}
+                            </div>
+                            {picked && <Check className="h-4 w-4 shrink-0 text-blue-600" />}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="streetDetail" className="text-xs font-semibold text-slate-700">
+              <div className="space-y-1.5">
+                <Label htmlFor="streetDetail" className={FIELD_LABEL_CLASS}>
                   Số nhà, ngõ, tòa nhà <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="streetDetail"
                   placeholder="Số 128 Quang Trung, CT2"
-                  className="h-10 rounded-[10px] border-slate-300 text-sm"
+                  className={FIELD_INPUT_CLASS}
                   value={streetDetail}
                   onChange={(e) => setStreetDetail(e.target.value)}
                 />
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="recipientName" className="text-xs font-semibold text-slate-700">
+              <div className="space-y-1.5">
+                <Label htmlFor="recipientName" className={FIELD_LABEL_CLASS}>
                   Tên người nhận <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="recipientName"
                   placeholder="Trần Minh Khôi"
-                  className="h-10 rounded-[10px] border-slate-300 text-sm"
+                  className={FIELD_INPUT_CLASS}
                   value={recipientName}
                   onChange={(e) => setRecipientName(e.target.value)}
                 />
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="recipientPhone" className="text-xs font-semibold text-slate-700">
+              <div className="space-y-1.5">
+                <Label htmlFor="recipientPhone" className={FIELD_LABEL_CLASS}>
                   Số điện thoại người nhận <span className="text-red-500">*</span>
                 </Label>
                 <Input
@@ -380,46 +471,90 @@ export function AddressesPage() {
                   type="tel"
                   inputMode="numeric"
                   placeholder="0912345678"
-                  className="h-10 rounded-[10px] border-slate-300 text-sm"
+                  className={FIELD_INPUT_CLASS}
                   value={recipientPhone}
                   onChange={(e) => setRecipientPhone(e.target.value)}
                 />
               </div>
 
-              {/* Nút gạt Switch giống màn 07 */}
-              <div className="flex items-center justify-between py-1">
-                <span className="text-[13.5px] font-semibold text-slate-900">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-3">
+                <span id="default-address-label" className="text-sm font-medium text-slate-800">
                   Đặt làm địa chỉ mặc định
                 </span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={isDefault}
+                  aria-labelledby="default-address-label"
                   onClick={() => setIsDefault((v) => !v)}
-                  className={`relative inline-flex h-[26px] w-[46px] items-center rounded-full transition-colors ${
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
                     isDefault ? 'bg-blue-600' : 'bg-slate-300'
                   }`}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                      isDefault ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                      isDefault ? 'translate-x-[22px]' : 'translate-x-0.5'
                     }`}
                   />
                 </button>
               </div>
+            </div>
 
+            <div className="flex shrink-0 gap-2 border-t border-slate-100 bg-white px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSheetOpen(false)}
+                className="h-11 flex-1 rounded-xl border-slate-300 text-sm font-semibold text-slate-700"
+              >
+                Hủy
+              </Button>
               <Button
                 type="submit"
                 disabled={saving}
-                className="h-12 w-full rounded-[10px] bg-blue-600 text-sm font-semibold hover:bg-blue-700"
+                className="h-11 flex-[1.4] rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
               >
                 {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Lưu địa chỉ
               </Button>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Hộp thoại xác nhận xóa */}
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent className="max-w-[380px]">
+          <DialogHeader>
+            <DialogTitle>Xóa địa chỉ?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget
+                ? `Địa chỉ "${deleteTarget.streetDetail}, ${deleteTarget.wardName}" sẽ bị xóa khỏi sổ địa chỉ.`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="h-10 rounded-xl border-slate-300 text-sm font-semibold text-slate-700"
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+              className="h-10 rounded-xl bg-red-600 text-sm font-semibold text-white hover:bg-red-700"
+            >
+              {deleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Xóa địa chỉ
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { APP_TARGET } from '@/config/env';
@@ -9,17 +9,7 @@ import {
 import { tokenStorage } from '@/lib/tokenStorage';
 import { authApi } from '@/services/authApi';
 import type { RegisterPayload, RegisterResponse, UserProfile } from '@/services/authApi';
-
-interface AuthContextValue {
-  user: UserProfile | null;
-  isLoading: boolean;
-  login: (phoneNumber: string, password: string) => Promise<UserProfile>;
-  register: (payload: RegisterPayload) => Promise<RegisterResponse>;
-  logout: (allDevices?: boolean) => Promise<void>;
-  refreshMe: () => Promise<UserProfile | null>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext } from './authContextValue';
 
 function validateRoleForTarget(profile: UserProfile) {
   if (APP_TARGET === 'admin' && profile.role !== 'ADMIN') {
@@ -30,30 +20,44 @@ function validateRoleForTarget(profile: UserProfile) {
   }
 }
 
+async function fetchSessionProfile(): Promise<UserProfile | null> {
+  const token = await tokenStorage.getAccessToken();
+  if (!token) return null;
+  try {
+    const profile = await authApi.me();
+    validateRoleForTarget(profile);
+    return profile;
+  } catch {
+    await tokenStorage.clear();
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshMe = async (): Promise<UserProfile | null> => {
-    const token = await tokenStorage.getAccessToken();
-    if (!token) {
-      setUser(null);
-      return null;
-    }
-    try {
-      const profile = await authApi.me();
-      validateRoleForTarget(profile);
-      setUser(profile);
-      return profile;
-    } catch {
-      await tokenStorage.clear();
-      setUser(null);
-      return null;
-    }
+    const profile = await fetchSessionProfile();
+    setUser(profile);
+    return profile;
   };
 
   useEffect(() => {
-    refreshMe().finally(() => setIsLoading(false));
+    let cancelled = false;
+    fetchSessionProfile()
+      .then((profile) => {
+        if (!cancelled) setUser(profile);
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const isAuthenticated = user !== null;
@@ -134,10 +138,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth phải được dùng bên trong AuthProvider');
-  return ctx;
 }
