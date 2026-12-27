@@ -80,6 +80,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-no-reply@homesos247.vn}
       MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-true}
       MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-true}
+      MAIL_HEALTH_ENABLED: ${MAIL_HEALTH_ENABLED:-false}
     ports:
       - "127.0.0.1:8081:8081"
     volumes:
