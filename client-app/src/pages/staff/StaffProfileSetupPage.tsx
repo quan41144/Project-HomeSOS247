@@ -71,6 +71,10 @@ export function StaffProfileSetupPage() {
   const [backImage, setBackImage] = useState<CompressedImageResult | null>(null);
   const [compressingSide, setCompressingSide] = useState<'FRONT' | 'BACK' | null>(null);
 
+  // CCCD đã được admin duyệt thì không cần nhập lại số/ảnh; chỉ còn bước xác minh email
+  const cccdApproved = profile?.cccdStatus === 'APPROVED';
+  const submitLabel = cccdApproved ? 'Lưu thông tin & nhận mã xác minh' : 'Gửi hồ sơ & CCCD';
+
   useEffect(() => {
     let cancelled = false;
     Promise.all([staffApi.getMyProfile(), addressApi.listServiceZones(), consentApi.listMine(true)])
@@ -85,7 +89,7 @@ export function StaffProfileSetupPage() {
         setLevel(p.level || 'LEVEL_1');
         setSpecialties(p.specialties || []);
         setZoneIds((p.serviceZones || []).map((z) => z.id));
-        if (p.profileCompleted && p.cccdStatus === 'APPROVED') {
+        if (p.profileCompleted) {
           navigate('/staff', { replace: true });
         }
       })
@@ -151,7 +155,7 @@ export function StaffProfileSetupPage() {
       return;
     }
     if (email.trim().toLowerCase() !== (profile?.email || '').trim().toLowerCase()) {
-      toast.error('Vui lòng bấm "Gửi hồ sơ & CCCD" để lưu email mới trước khi xác minh');
+      toast.error(`Vui lòng bấm "${submitLabel}" để lưu email mới trước khi xác minh`);
       return;
     }
     if (!/^\d{6}$/.test(verifyCode.trim())) {
@@ -182,7 +186,7 @@ export function StaffProfileSetupPage() {
       return;
     }
     if (email.trim().toLowerCase() !== (profile?.email || '').trim().toLowerCase()) {
-      toast.error('Vui lòng bấm "Gửi hồ sơ & CCCD" để lưu email mới trước khi gửi mã xác minh');
+      toast.error(`Vui lòng bấm "${submitLabel}" để lưu email mới trước khi gửi mã xác minh`);
       return;
     }
     setSendingCode(true);
@@ -218,18 +222,21 @@ export function StaffProfileSetupPage() {
       toast.error('Chọn ít nhất 1 khu vực phục vụ');
       return;
     }
-    if (!/^\d{12}$/.test(cccdNumber.trim())) {
+    if (!cccdApproved && !/^\d{12}$/.test(cccdNumber.trim())) {
       toast.error('Số CCCD phải gồm đúng 12 chữ số');
       return;
     }
-    if (!frontImage && !profile?.hasTempFrontPhoto) {
+    if (!cccdApproved && !frontImage && !profile?.hasTempFrontPhoto) {
       toast.error('Vui lòng chụp/tải ảnh CCCD mặt trước');
       return;
     }
-    if (!backImage && !profile?.hasTempBackPhoto) {
+    if (!cccdApproved && !backImage && !profile?.hasTempBackPhoto) {
       toast.error('Vui lòng chụp/tải ảnh CCCD mặt sau');
       return;
     }
+
+    const emailChanged =
+      email.trim().toLowerCase() !== (profile?.email || '').trim().toLowerCase();
 
     setSaving(true);
     try {
@@ -246,20 +253,28 @@ export function StaffProfileSetupPage() {
       });
       setProfile(updated);
       setEmailVerified(Boolean(updated.emailVerified));
-      await staffApi.submitMyCccd(cccdNumber.trim());
-      if (frontImage) await staffApi.uploadMyCccdPhoto('FRONT', frontImage.file);
-      if (backImage) await staffApi.uploadMyCccdPhoto('BACK', backImage.file);
+      if (!cccdApproved) {
+        await staffApi.submitMyCccd(cccdNumber.trim());
+        if (frontImage) await staffApi.uploadMyCccdPhoto('FRONT', frontImage.file);
+        if (backImage) await staffApi.uploadMyCccdPhoto('BACK', backImage.file);
+      }
 
       if (!updated.emailVerified) {
         const fresh = await staffApi.getMyProfile();
         setProfile(fresh);
         setEmailVerified(Boolean(fresh.emailVerified));
         toast.success(
-          `Đã gửi hồ sơ & CCCD. Mã xác minh đã gửi tới ${updated.email || email.trim()} — nhập mã để hoàn tất hồ sơ.`
+          emailChanged
+            ? `Đã lưu hồ sơ. Mã xác minh đã gửi tới ${updated.email || email.trim()} — nhập mã để hoàn tất hồ sơ.`
+            : 'Đã lưu hồ sơ. Nếu chưa nhận được mã (hoặc mã đã hết hạn), bấm "Gửi lại mã xác minh" để nhận mã mới.'
         );
         return;
       }
-      toast.success('Đã gửi hồ sơ cá nhân & CCCD (mã hóa). Chờ quản trị viên duyệt CCCD.');
+      toast.success(
+        cccdApproved
+          ? 'Đã lưu thông tin cá nhân.'
+          : 'Đã gửi hồ sơ cá nhân & CCCD (mã hóa). Chờ quản trị viên duyệt CCCD.'
+      );
       navigate('/staff', { replace: true });
     } catch (err) {
       toast.error(extractError(err, 'Không gửi được hồ sơ, vui lòng thử lại'));
@@ -300,10 +315,17 @@ export function StaffProfileSetupPage() {
         />
 
         <main className="flex-1 space-y-4 px-4 pt-4 pb-10">
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
-            Tài khoản do quản trị viên cấp chỉ gồm SĐT + mật khẩu tạm. Bạn cần tự khai thông tin cá
-            nhân và CCCD để quản trị viên duyệt trước khi có thể mở ca trực.
-          </div>
+          {cccdApproved ? (
+            <div className="rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-xs leading-relaxed text-green-800">
+              CCCD của bạn đã được quản trị viên duyệt. Hãy xác minh email ở mục 2 (bấm “Gửi lại mã
+              xác minh” nếu mã cũ đã hết hạn) để hoàn tất hồ sơ và vào giao diện làm việc.
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
+              Tài khoản do quản trị viên cấp chỉ gồm SĐT + mật khẩu tạm. Bạn cần tự khai thông tin
+              cá nhân và CCCD để quản trị viên duyệt trước khi có thể mở ca trực.
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* 1. Consent CCCD */}
@@ -385,8 +407,10 @@ export function StaffProfileSetupPage() {
                   <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3">
                     <p className="text-xs leading-relaxed text-amber-800">
                       {!emailMatchesSaved
-                        ? 'Email đã thay đổi. Bấm "Gửi hồ sơ & CCCD" để lưu email và nhận mã xác minh mới tại hộp thư này.'
-                        : 'Email chưa xác minh. Gửi hồ sơ (hoặc bấm gửi lại mã) để nhận mã 6 chữ số hiệu lực 10 phút tại hộp thư này. Hồ sơ chỉ hoàn tất sau khi email được xác minh.'}
+                        ? `Email đã thay đổi. Bấm "${submitLabel}" để lưu email và nhận mã xác minh mới tại hộp thư này.`
+                        : cccdApproved
+                          ? 'Email chưa xác minh. Bấm "Gửi lại mã xác minh" để nhận mã 6 chữ số hiệu lực 10 phút tại hộp thư này. Hồ sơ chỉ hoàn tất sau khi email được xác minh.'
+                          : 'Email chưa xác minh. Gửi hồ sơ (hoặc bấm gửi lại mã) để nhận mã 6 chữ số hiệu lực 10 phút tại hộp thư này. Hồ sơ chỉ hoàn tất sau khi email được xác minh.'}
                     </p>
                     <div className="flex gap-2">
                       <Input
@@ -515,87 +539,104 @@ export function StaffProfileSetupPage() {
                 CCCD (mã hóa &amp; ảnh tạm)
               </h2>
 
-              {profile?.cccdStatus === 'REJECTED' && (
-                <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-700">
-                  CCCD trước đó bị từ chối. Vui lòng kiểm tra lại số CCCD/ảnh và gửi lại.
-                </p>
-              )}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-cccd" className={FIELD_LABEL_CLASS}>
-                  Số CCCD (12 chữ số) <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  id="staff-cccd"
-                  inputMode="numeric"
-                  maxLength={12}
-                  value={cccdNumber}
-                  onChange={(e) => setCccdNumber(e.target.value.replace(/\D/g, ''))}
-                  placeholder="001200012345"
-                  className={`${FIELD_INPUT_CLASS} font-mono tracking-wider`}
-                />
-                {profile?.cccdMasked && (
-                  <p className="text-xs text-slate-500">
-                    Số đã lưu (che): <span className="font-mono">{profile.cccdMasked}</span>
+              {cccdApproved ? (
+                <div className="space-y-2">
+                  <p className="rounded-xl bg-green-50 px-3.5 py-2.5 text-xs leading-relaxed font-medium text-green-700">
+                    CCCD đã được quản trị viên duyệt
+                    {profile?.cccdMasked ? ` (số đã lưu: ${profile.cccdMasked})` : ''}. Bạn không cần
+                    nhập lại số CCCD hoặc tải lại ảnh.
                   </p>
-                )}
-              </div>
+                  {!emailVerified && (
+                    <p className="text-xs leading-relaxed text-slate-500">
+                      Chỉ còn bước xác minh email ở mục 2 để vào giao diện làm việc.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {profile?.cccdStatus === 'REJECTED' && (
+                    <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-700">
+                      CCCD trước đó bị từ chối. Vui lòng kiểm tra lại số CCCD/ảnh và gửi lại.
+                    </p>
+                  )}
 
-              <div className="grid grid-cols-2 gap-3">
-                {(['FRONT', 'BACK'] as const).map((side) => {
-                  const img = side === 'FRONT' ? frontImage : backImage;
-                  const hasTemp = side === 'FRONT' ? profile?.hasTempFrontPhoto : profile?.hasTempBackPhoto;
-                  const sideLabel = side === 'FRONT' ? 'mặt trước' : 'mặt sau';
-                  return (
-                    <div key={side} className="space-y-1.5">
-                      <Label className={FIELD_LABEL_CLASS}>
-                        Ảnh {sideLabel} <span className="text-red-500">*</span>
-                      </Label>
-                      <label
-                        className={`relative flex h-28 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border border-dashed bg-slate-50 transition-colors hover:border-blue-400 ${
-                          img ? 'border-blue-300' : 'border-slate-300'
-                        }`}
-                      >
-                        {compressingSide === side ? (
-                          <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
-                        ) : img?.previewUrl ? (
-                          <>
-                            <img
-                              src={img.previewUrl}
-                              alt={`CCCD ${sideLabel}`}
-                              className="h-full w-full object-cover"
+                  <div className="space-y-1.5">
+                    <Label htmlFor="staff-cccd" className={FIELD_LABEL_CLASS}>
+                      Số CCCD (12 chữ số) <span className="text-red-500">*</span>
+                    </Label>
+                    <Input
+                      id="staff-cccd"
+                      inputMode="numeric"
+                      maxLength={12}
+                      value={cccdNumber}
+                      onChange={(e) => setCccdNumber(e.target.value.replace(/\D/g, ''))}
+                      placeholder="001200012345"
+                      className={`${FIELD_INPUT_CLASS} font-mono tracking-wider`}
+                    />
+                    {profile?.cccdMasked && (
+                      <p className="text-xs text-slate-500">
+                        Số đã lưu (che): <span className="font-mono">{profile.cccdMasked}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {(['FRONT', 'BACK'] as const).map((side) => {
+                      const img = side === 'FRONT' ? frontImage : backImage;
+                      const hasTemp = side === 'FRONT' ? profile?.hasTempFrontPhoto : profile?.hasTempBackPhoto;
+                      const sideLabel = side === 'FRONT' ? 'mặt trước' : 'mặt sau';
+                      return (
+                        <div key={side} className="space-y-1.5">
+                          <Label className={FIELD_LABEL_CLASS}>
+                            Ảnh {sideLabel} <span className="text-red-500">*</span>
+                          </Label>
+                          <label
+                            className={`relative flex h-28 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border border-dashed bg-slate-50 transition-colors hover:border-blue-400 ${
+                              img ? 'border-blue-300' : 'border-slate-300'
+                            }`}
+                          >
+                            {compressingSide === side ? (
+                              <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+                            ) : img?.previewUrl ? (
+                              <>
+                                <img
+                                  src={img.previewUrl}
+                                  alt={`CCCD ${sideLabel}`}
+                                  className="h-full w-full object-cover"
+                                />
+                                <span className="absolute right-1.5 bottom-1.5 rounded-md bg-slate-900/70 px-1.5 py-0.5 text-[11px] font-medium text-white">
+                                  Đổi ảnh
+                                </span>
+                              </>
+                            ) : (
+                              <span className="flex flex-col items-center gap-1.5 px-2 text-center text-xs text-slate-500">
+                                <Upload className="h-5 w-5 text-slate-400" />
+                                {hasTemp ? 'Đã tải ảnh — chọn để thay' : 'Chọn ảnh'}
+                              </span>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              disabled={compressingSide !== null}
+                              onChange={(e) => void handlePickPhoto(side, e)}
                             />
-                            <span className="absolute right-1.5 bottom-1.5 rounded-md bg-slate-900/70 px-1.5 py-0.5 text-[11px] font-medium text-white">
-                              Đổi ảnh
-                            </span>
-                          </>
-                        ) : (
-                          <span className="flex flex-col items-center gap-1.5 px-2 text-center text-xs text-slate-500">
-                            <Upload className="h-5 w-5 text-slate-400" />
-                            {hasTemp ? 'Đã tải ảnh — chọn để thay' : 'Chọn ảnh'}
-                          </span>
-                        )}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          disabled={compressingSide !== null}
-                          onChange={(e) => void handlePickPhoto(side, e)}
-                        />
-                      </label>
-                      {img ? (
-                        <p className="text-xs font-medium text-green-700">
-                          Đã nén {img.width}×{img.height}px ({formatFileSize(img.compressedSizeBytes)})
-                        </p>
-                      ) : hasTemp ? (
-                        <p className="text-xs text-slate-500">Đã có ảnh tạm trên hệ thống</p>
-                      ) : (
-                        <p className="text-xs text-slate-400">Tự nén cạnh dài ≤ 1600px</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                          </label>
+                          {img ? (
+                            <p className="text-xs font-medium text-green-700">
+                              Đã nén {img.width}×{img.height}px ({formatFileSize(img.compressedSizeBytes)})
+                            </p>
+                          ) : hasTemp ? (
+                            <p className="text-xs text-slate-500">Đã có ảnh tạm trên hệ thống</p>
+                          ) : (
+                            <p className="text-xs text-slate-400">Tự nén cạnh dài ≤ 1600px</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </section>
 
             <Button
@@ -604,7 +645,7 @@ export function StaffProfileSetupPage() {
               className="h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Gửi hồ sơ &amp; CCCD
+              {submitLabel}
             </Button>
           </form>
         </main>
