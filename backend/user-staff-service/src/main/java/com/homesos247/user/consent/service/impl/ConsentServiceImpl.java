@@ -8,6 +8,7 @@ import com.homesos247.user.consent.entity.UserConsent;
 import com.homesos247.user.consent.repository.UserConsentRepository;
 import com.homesos247.user.consent.service.ConsentService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,10 +25,18 @@ public class ConsentServiceImpl implements ConsentService {
     private final UserConsentRepository consentRepository;
     private final UserRepository userRepository;
 
+    @Value("${app.consent.allowed-policy-versions:v2026.01}")
+    private String allowedPolicyVersionsRaw = "v2026.01";
+
     @Override
     @Transactional
     public ConsentResponse accept(UUID userId, AcceptConsentRequest req) {
         String policyVersion = req.policyVersion().trim();
+        if (!isAllowedPolicyVersion(policyVersion)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Phiên bản chính sách không hợp lệ; vui lòng tải lại ứng dụng để dùng phiên bản hiện hành");
+        }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
 
@@ -98,6 +107,18 @@ public class ConsentServiceImpl implements ConsentService {
                     HttpStatus.PRECONDITION_REQUIRED,
                     "Cần xác nhận đồng ý xử lý dữ liệu (" + consentType + ") trước khi tiếp tục");
         }
+    }
+
+    private boolean isAllowedPolicyVersion(String policyVersion) {
+        if (allowedPolicyVersionsRaw == null || allowedPolicyVersionsRaw.isBlank()) {
+            return false;
+        }
+        for (String allowed : allowedPolicyVersionsRaw.split(",")) {
+            if (allowed.trim().equals(policyVersion)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ConsentResponse toResponse(UserConsent c) {

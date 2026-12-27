@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.UUID;
 
 @Component
 public class JwtTokenProvider {
@@ -38,12 +39,13 @@ public class JwtTokenProvider {
         this.refreshTokenTtl = refreshTokenTtl;
     }
 
-    public String generateAccessToken(User user) {
+    public String generateAccessToken(User user, UUID sessionId) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(user.getId().toString())
                 .claim("role", user.getRole().name())
                 .claim("mustChangePassword", user.isMustChangePassword())
+                .claim("sid", sessionId.toString())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(accessTokenTtl)))
                 .signWith(signingKey)

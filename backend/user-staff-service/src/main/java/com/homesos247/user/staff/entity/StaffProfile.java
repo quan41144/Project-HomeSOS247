@@ -34,13 +34,13 @@ public class StaffProfile {
     @Column(name = "level", nullable = false, length = 30)
     private String level;
 
-    @Column(name = "cccd_encrypted", nullable = false, columnDefinition = "text")
+    @Column(name = "cccd_encrypted", columnDefinition = "text")
     private String cccdEncrypted;
 
-    @Column(name = "cccd_hmac", nullable = false, unique = true, length = 128)
+    @Column(name = "cccd_hmac", unique = true, length = 128)
     private String cccdHmac;
 
-    @Column(name = "cccd_masked", nullable = false, length = 30)
+    @Column(name = "cccd_masked", length = 30)
     private String cccdMasked;
 
     @Enumerated(EnumType.STRING)

@@ -32,6 +32,13 @@ public class RefreshToken {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    @Column(name = "revoked_reason", length = 60)
+    private String revokedReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "session_id")
+    private DeviceSession session;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

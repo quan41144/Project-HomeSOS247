@@ -126,4 +126,17 @@ export const addressApi = {
   async remove(id: string): Promise<void> {
     await axiosClient.delete(`/api/v1/addresses/${id}`);
   },
+
+  async listServiceZones(): Promise<ServiceZoneItem[]> {
+    const { data } = await axiosClient.get<
+      ApiResponse<{ id: number; code: string; name: string; active?: boolean }[]>
+    >('/api/v1/service-zones');
+    return (data.data || []).map((z) => ({ id: z.id, code: z.code, name: z.name }));
+  },
 };
+
+export interface ServiceZoneItem {
+  id: number;
+  code: string;
+  name: string;
+}

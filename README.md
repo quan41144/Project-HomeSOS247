@@ -154,6 +154,7 @@ HomeSOS247/
 ```bash
 cp .env.example .env
 # Cấu hình 4 DB user, INITIAL_ADMIN_PASSWORD, JWT_SECRET (>=32 byte), CCCD keys, INTERNAL_SERVICE_TOKEN, GEMINI_API_KEY, AI_PROVIDER=mock, FCM & webhook VietQR
+# Xác minh email: EMAIL_PROVIDER=log (dev/mock, đọc mã trong log container) hoặc smtp + MAIL_HOST/MAIL_PORT/MAIL_USERNAME/MAIL_PASSWORD/MAIL_FROM/MAIL_SMTP_AUTH/MAIL_SMTP_STARTTLS
 docker compose --env-file .env up --build -d
 
 # Kiểm chứng 4 DB/4 role tách quyền + pgvector (tự chờ Postgres healthy)
@@ -276,10 +277,12 @@ bash infra/scripts/smoke-services.sh
 
 ## 10. Bảo mật và quyền riêng tư
 
-- **Cơ sở pháp lý dữ liệu cá nhân:** Thiết kế tuân theo **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** (ban hành `26/06/2025`, hiệu lực `01/01/2026`) và **Nghị định 356/2025/NĐ-CP** (ban hành `31/12/2025`, thay Nghị định 13, hiệu lực `01/01/2026`). Màn hình Consent không chọn sẵn, lưu `policy_version`, `accepted_at`, `revoked_at` để kiểm chứng thời điểm và nội dung đồng ý; hỗ trợ yêu cầu xóa/ẩn danh dữ liệu cá nhân.
-- **Thời hạn lưu giữ dữ liệu:** Ảnh CCCD lưu tạm ở vùng riêng mã hóa ngoài `/uploads` và ngoài backup, xóa sau khi duyệt/từ chối hoặc tối đa 7 ngày (chỉ giữ `cccd_encrypted` + `cccd_hmac`); tọa độ 1 lần (`arrived_lat`/`arrived_lng`) và ảnh Check-in Selfie xóa sau **90 ngày** (hoặc sau khi đóng tranh chấp); ảnh hiện trường nghiệm thu lưu theo `max(90 ngày, warranty_expires_at)`.
+- **Cơ sở pháp lý dữ liệu cá nhân:** Thiết kế tuân theo **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** (ban hành `26/06/2025`, hiệu lực `01/01/2026`) và **Nghị định 356/2025/NĐ-CP** (ban hành `31/12/2025`, thay Nghị định 13, hiệu lực `01/01/2026`). Màn hình Consent không chọn sẵn, lưu `policy_version`, `accepted_at`, `revoked_at` để kiểm chứng thời điểm và nội dung đồng ý (và `policy_version` phải nằm trong whitelist `CONSENT_ALLOWED_VERSIONS`); hỗ trợ yêu cầu xóa/ẩn danh dữ liệu cá nhân.
+- **Xác minh email tài khoản (thay SMS OTP):** Khách hàng bắt buộc nhập email khi đăng ký; hệ thống phát mã 6 chữ số (lưu HMAC-SHA256 trong `email_verifications`, hiệu lực 10 phút, tối đa 5 lần nhập sai, cooldown gửi lại 60 giây) qua `POST /api/v1/auth/register` → `POST /api/v1/auth/verify-email` / `POST /api/v1/auth/resend-verification` và chặn đăng nhập (403) nếu chưa xác minh. Nhân viên/thợ do Admin cấp tài khoản sẽ tự khai email và bắt buộc xác minh trước khi `profileCompleted` (trang hồ sơ thợ không cho vào ca trực khi email chưa xác minh). Migration `V5__email_verification.sql` đánh dấu tài khoản cũ là đã xác minh để giữ tương thích. Dev/mock dùng `EMAIL_PROVIDER=log` (mã in trong log container `homesos-user-staff`); staging/production bắt buộc đặt `EMAIL_PROVIDER=smtp` cùng `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS` (không dùng `log` ở production vì log chứa mã xác minh).
+- **Kiểm soát phiên & thiết bị (1 phiên hoạt động/tài khoản):** Mỗi lần đăng nhập tạo một `device_sessions` (`ACTIVE`) và tự động `REPLACED` phiên cũ trên thiết bị khác; gateway gọi kiểm tra phiên realtime nội bộ trước mỗi request nên có thể xem danh sách thiết bị và đăng xuất thiết bị từ xa (`GET /api/v1/auth/devices`, `POST /api/v1/auth/devices/{sessionId}/logout`). Client nhận `401 DEVICE_REPLACED`/`SESSION_REVOKED` sẽ tự xóa token và thông báo. Thao tác nhạy cảm (duyệt/từ chối CCCD, khóa/mở thợ, tạo tài khoản, ẩn danh) ghi vào `audit_logs` append-only.
+- **Thời hạn lưu giữ dữ liệu:** Ảnh CCCD lưu tạm ở vùng riêng mã hóa ngoài `/uploads` và ngoài backup, xóa sau khi duyệt/từ chối (bắt buộc đủ 2 ảnh khi duyệt và có lý do khi từ chối) hoặc tối đa 7 ngày (chỉ giữ `cccd_encrypted` + `cccd_hmac`); tọa độ 1 lần (`arrived_lat`/`arrived_lng`) và ảnh Check-in Selfie (lưu Cloudinary `authenticated`, job tác vụ chỉ đánh dấu đã xóa khi xóa thành công) xóa sau **90 ngày** (hoặc sau khi đóng tranh chấp); ảnh hiện trường nghiệm thu lưu theo `max(90 ngày, warranty_expires_at)`.
 - **Định vị ví nội bộ:** Ví 2 túi không hỗ trợ rút tiền ngân hàng; khi thương mại hóa cần chuyển sang mô hình số dư khép kín hoặc thanh toán trực tiếp từng đơn theo **Nghị định 52/2024/NĐ-CP** *(đối chiếu điều khoản chi tiết trên `vbpl.vn` trong Sprint 2)*.
-- **Bảo vệ mạng, tệp và AI:** Production chỉ mở `80/443`; mọi request từ Gateway đều gắn `X-Internal-Token`; `ImageSanitizer` phía server giới hạn `<= 5 MB` và `<= 4000x4000 px`, decode/re-encode tuần tự để xóa EXIF và chống OOM; `/uploads/**` đi qua `auth_request`; không gửi PII sang Google Gemini và thông báo chuyển dữ liệu ra nước ngoài trên giao diện Chat AI.
+- **Bảo vệ mạng, tệp và AI:** Production chỉ mở `80/443`; mọi request từ Gateway đều gắn `X-Internal-Token`; `ImageSanitizer` phía server giới hạn `<= 5 MB` và `<= 4000x4000 px`, decode/re-encode tuần tự để xóa EXIF và chống OOM; `/uploads/**` dự kiến đi qua `auth_request` (chưa bật trong `infra/nginx/nginx.conf`, đang ghi chú ở dòng 117–118); không gửi PII sang Google Gemini và thông báo chuyển dữ liệu ra nước ngoài trên giao diện Chat AI. Nginx đã có `limit_req` cho `login|register|verify-email|resend-verification` và security headers; chi tiết xem `docs/ke_hoach_nang_cap_security_config.md`.
 
 ## 11. Lộ trình
 
@@ -308,7 +311,7 @@ Kế hoạch **8 Sprint (40 ngày làm việc — 29 task: `21 MUST / 63đ [75,9
 | Tốc độ làm 1 người chậm hơn ước tính | Cao | Đo tốc độ thật tại Task 5 (Ngày 7–8); nếu quá 3–4 ngày thì cắt toàn bộ `SHOULD`/`COULD`, chỉ giữ đường chạy chính `MUST` |
 | Tràn heap `-Xmx224m` khi xử lý ảnh lớn hoặc file `.xlsx` | Cao | Client resize cạnh dài `<= 1600 px`; server giới hạn `<= 5 MB` / `<= 4000x4000 px`, xử lý tuần tự bằng Semaphore `<= 2` luồng; đọc `.xlsx` kiểu streaming `<= 2 MB` |
 | Trễ đăng ký webhook ngân hàng thật (payOS/SePay) | Cao | Đăng ký ngay trong tuần 21–25/12 trước khi vào Task 8 (`28/12`); dự trù 50.000 đ quay vòng test giao dịch thật 5.000 đ |
-| Khách tạo tài khoản mới để tránh nợ phí kiểm tra | Trung bình | Ràng buộc `phone_number` duy nhất ở DB; chấp nhận giới hạn chưa tích hợp SMS OTP ở bản đồ án (ghi nhận mở rộng Phase 2) |
+| Khách tạo tài khoản mới để tránh nợ phí kiểm tra | Trung bình | Ràng buộc `phone_number` duy nhất ở DB; không dùng SMS OTP (out of scope MVP) mà thay bằng xác minh email bắt buộc khi đăng ký (migration `V5`, `EMAIL_PROVIDER=smtp` khi lên staging/production) |
 | Công cụ import file task không nhận sheet thứ ba | Thấp | Thử import bản sao trước; nếu lỗi thì xóa sheet `Tổng quan` ở bản sao dùng để import |
 
 ## 13. Tài liệu
@@ -317,6 +320,8 @@ Kế hoạch **8 Sprint (40 ngày làm việc — 29 task: `21 MUST / 63đ [75,9
 |---|---|
 | Đặc tả dự án (SRS v2.4 — SSOT) | `docs/Tai_lieu_dac_ta.md` |
 | Danh sách 29 Task (8 Sprint Solo) | `docs/Danh_sach_task.xlsx` |
+| Kế hoạch nâng cấp bảo mật & xác minh email | `docs/ke_hoach_nang_cap_security_config.md` |
+| Báo cáo tiến độ Task 5 (Ngày 7–8) | `docs/bao_cao_tien_do_ngay7_8.md` |
 | Architecture Decision Records | `docs/adr/` |
 | Hợp đồng dùng chung & Hạ tầng | `contracts/`, `infra/` |
 
@@ -338,4 +343,4 @@ Dự án phục vụ mục đích học tập và đồ án tốt nghiệp.
 
 ---
 
-*Phiên bản tài liệu: v2.4 · Ngày cập nhật: 21/12/2026*
+*Phiên bản tài liệu: v2.4 · Ngày cập nhật: 27/12/2026*

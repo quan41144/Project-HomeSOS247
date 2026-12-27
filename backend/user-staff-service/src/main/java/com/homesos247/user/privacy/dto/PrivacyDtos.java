@@ -14,7 +14,12 @@ public final class PrivacyDtos {
             String currentPassword,
             @Size(max = 300, message = "Lý do không được vượt quá 300 ký tự")
             String reason
-    ) {}
+    ) {
+        @Override
+        public String toString() {
+            return "DeleteMyAccountRequest[currentPassword=***, reason=" + reason + "]";
+        }
+    }
 
     public record AdminAnonymizeRequest(
             @NotBlank(message = "Bắt buộc ghi lý do ẩn danh tài khoản")

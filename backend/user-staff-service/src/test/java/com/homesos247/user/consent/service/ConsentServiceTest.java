@@ -45,7 +45,7 @@ class ConsentServiceTest {
                 .id(UUID.randomUUID())
                 .user(user)
                 .consentType(ConsentType.SELFIE)
-                .policyVersion("v2.4-2026")
+                .policyVersion("v2026.01")
                 .acceptedAt(Instant.now().minusSeconds(60))
                 .build();
 
@@ -53,7 +53,7 @@ class ConsentServiceTest {
         when(consentRepository.findByUserIdAndConsentTypeAndRevokedAtIsNull(userId, ConsentType.SELFIE))
                 .thenReturn(List.of(existing));
 
-        ConsentResponse res = consentService.accept(userId, new AcceptConsentRequest(ConsentType.SELFIE, "v2.4-2026"));
+        ConsentResponse res = consentService.accept(userId, new AcceptConsentRequest(ConsentType.SELFIE, "v2026.01"));
 
         assertEquals(existing.getId(), res.id());
         assertTrue(res.active());
@@ -81,12 +81,23 @@ class ConsentServiceTest {
             return c;
         });
 
-        ConsentResponse res = consentService.accept(userId, new AcceptConsentRequest(ConsentType.CCCD, "v2.4-2026"));
+        ConsentResponse res = consentService.accept(userId, new AcceptConsentRequest(ConsentType.CCCD, "v2026.01"));
 
         assertNotNull(oldConsent.getRevokedAt());
-        assertEquals("v2.4-2026", res.policyVersion());
+        assertEquals("v2026.01", res.policyVersion());
         assertTrue(res.active());
         verify(consentRepository).saveAll(List.of(oldConsent));
+    }
+
+    @Test
+    void acceptRejectsUnknownOrExpiredPolicyVersion() {
+        UUID userId = UUID.randomUUID();
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> consentService.accept(userId, new AcceptConsentRequest(ConsentType.CCCD, "v9999.99")));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        verifyNoInteractions(consentRepository, userRepository);
     }
 
     @Test
