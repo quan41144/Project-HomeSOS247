@@ -97,7 +97,8 @@ class GatewayWebFiltersTest {
         MockServerHttpRequest allowed = MockServerHttpRequest.options("http://localhost:8080/api/v1/auth/login")
                 .header(HttpHeaders.ORIGIN, "capacitor://localhost")
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
-                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS,
+                        "authorization,content-type,x-device-id,x-device-name,x-device-platform")
                 .build();
         MockServerWebExchange allowedExchange = MockServerWebExchange.from(allowed);
         StepVerifier.create(cors.filter(allowedExchange, ex -> Mono.empty())).verifyComplete();
@@ -105,6 +106,11 @@ class GatewayWebFiltersTest {
                 allowedExchange.getResponse().getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
         assertTrue(allowedExchange.getResponse().getHeaders()
                 .getAccessControlAllowMethods().contains(HttpMethod.POST));
+        String allowHeaders = allowedExchange.getResponse().getHeaders()
+                .getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS);
+        assertNotNull(allowHeaders);
+        assertTrue(allowHeaders.toLowerCase().contains("x-device-id"));
+        assertTrue(allowHeaders.toLowerCase().contains("x-device-platform"));
         assertNotEquals(HttpStatus.FORBIDDEN, allowedExchange.getResponse().getStatusCode());
 
         MockServerHttpRequest disallowed = MockServerHttpRequest.options("http://localhost:8080/api/v1/auth/login")

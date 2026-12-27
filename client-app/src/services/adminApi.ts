@@ -4,43 +4,43 @@ import type { ApiResponse } from './authApi';
 export interface StaffRow {
   id: string;
   staffCode: string;
-  fullName: string;
+  fullName: string | null;
   phoneNumber: string;
   email?: string | null;
   level: string;
   cccdStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
   accountStatus: 'ACTIVE' | 'LOCKED' | 'TERMINATED' | string;
   maskedCccd?: string | null;
+  profileCompleted: boolean;
+  cccdSubmitted: boolean;
 }
 
 export interface CreateStaffPayload {
-  fullName: string;
   phoneNumber: string;
-  email?: string;
-  level: string;
-  cccdNumber: string;
 }
 
 export interface CreateStaffResponse {
   id: string;
   staffCode: string;
-  initialPassword?: string;
+  phoneNumber: string;
+  initialPassword: string;
 }
 
 interface RawStaffProfileResponse {
   id?: string;
   userId?: string;
   staffCode: string;
-  fullName: string;
+  fullName?: string | null;
   phoneNumber: string;
   email?: string | null;
-  level: string;
+  level?: string | null;
   cccdStatus: string;
   accountStatus?: string;
   employmentStatus?: string;
   active?: boolean;
   maskedCccd?: string | null;
   cccdMasked?: string | null;
+  profileCompleted?: boolean;
 }
 
 function mapStaffRow(raw: RawStaffProfileResponse): StaffRow {
@@ -54,17 +54,20 @@ function mapStaffRow(raw: RawStaffProfileResponse): StaffRow {
       accountStatus = 'ACTIVE';
     }
   }
+  const maskedCccd = raw.maskedCccd ?? raw.cccdMasked ?? null;
 
   return {
     id: raw.id || raw.userId || '',
     staffCode: raw.staffCode,
-    fullName: raw.fullName,
+    fullName: raw.fullName ?? null,
     phoneNumber: raw.phoneNumber,
     email: raw.email ?? null,
-    level: raw.level,
+    level: raw.level ?? 'LEVEL_1',
     cccdStatus: raw.cccdStatus,
     accountStatus,
-    maskedCccd: raw.maskedCccd ?? raw.cccdMasked ?? null,
+    maskedCccd,
+    profileCompleted: raw.profileCompleted ?? Boolean(raw.fullName && maskedCccd),
+    cccdSubmitted: Boolean(maskedCccd),
   };
 }
 
@@ -82,13 +85,13 @@ export const adminApi = {
   },
 
   async createStaff(payload: CreateStaffPayload): Promise<CreateStaffResponse> {
-    const { data } = await axiosClient.post<ApiResponse<CreateStaffResponse & { userId?: string }>>(
-      '/api/v1/admin/staff',
-      payload
-    );
+    const { data } = await axiosClient.post<
+      ApiResponse<CreateStaffResponse & { userId?: string }>
+    >('/api/v1/admin/staff', payload);
     return {
       ...data.data,
       id: data.data.id || data.data.userId || '',
+      initialPassword: data.data.initialPassword,
     };
   },
 

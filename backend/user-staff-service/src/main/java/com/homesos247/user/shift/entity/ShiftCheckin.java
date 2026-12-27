@@ -17,6 +17,7 @@ import java.util.UUID;
 public class ShiftCheckin {
 
     public static final String PURGED_URL_SENTINEL = "PURGED_RETENTION_EXPIRED";
+    public static final String PURGED_ANONYMIZED_SENTINEL = "PURGED_ANONYMIZED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

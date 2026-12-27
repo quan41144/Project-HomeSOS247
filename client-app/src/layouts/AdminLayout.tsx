@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, Home, LogOut, MapPin, ShieldCheck, Users } from 'lucide-react';
+import { CalendarDays, Home, LogOut, MapPin, ShieldCheck, Smartphone, Users } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
 const SIDEBAR_ITEMS = [
@@ -8,6 +8,7 @@ const SIDEBAR_ITEMS = [
   { to: '/admin/kyc', label: 'Duyệt hồ sơ CCCD', icon: ShieldCheck, end: false },
   { to: '/admin/zones', label: 'Quản lý khu vực', icon: MapPin, end: false },
   { to: '/admin/shifts', label: 'Quản lý ca trực', icon: CalendarDays, end: false },
+  { to: '/admin/sessions', label: 'Thiết bị đăng nhập', icon: Smartphone, end: false },
 ];
 
 const BREADCRUMBS: Record<string, string> = {
@@ -16,6 +17,7 @@ const BREADCRUMBS: Record<string, string> = {
   '/admin/kyc': 'Quản trị / Duyệt hồ sơ CCCD',
   '/admin/zones': 'Quản trị / Quản lý khu vực',
   '/admin/shifts': 'Quản trị / Quản lý ca trực',
+  '/admin/sessions': 'Quản trị / Thiết bị đăng nhập',
 };
 
 export function AdminLayout() {

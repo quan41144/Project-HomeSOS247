@@ -3,15 +3,21 @@ package com.homesos247.user.privacy;
 import com.homesos247.common.enums.Role;
 import com.homesos247.user.address.repository.CustomerAddressRepository;
 import com.homesos247.user.address.repository.ServiceZoneRepository;
+import com.homesos247.user.audit.service.AuditLogService;
 import com.homesos247.user.auth.entity.User;
+import com.homesos247.user.auth.repository.DeviceSessionRepository;
+import com.homesos247.user.auth.repository.EmailVerificationRepository;
 import com.homesos247.user.auth.repository.RefreshTokenRepository;
 import com.homesos247.user.auth.repository.UserRepository;
+import com.homesos247.user.auth.service.EmailVerificationService;
 import com.homesos247.user.consent.repository.UserConsentRepository;
 import com.homesos247.user.consent.service.ConsentService;
 import com.homesos247.user.privacy.dto.PrivacyDtos.*;
 import com.homesos247.user.privacy.service.PrivacyService;
 import com.homesos247.user.privacy.service.impl.PrivacyServiceImpl;
+import com.homesos247.user.shift.repository.ShiftCheckinRepository;
 import com.homesos247.user.shift.repository.WorkShiftRepository;
+import com.homesos247.user.shift.service.SelfiePhotoStorage;
 import com.homesos247.user.staff.dto.StaffDtos.RevealCccdRequest;
 import com.homesos247.user.staff.entity.CccdStatus;
 import com.homesos247.user.staff.entity.EmploymentStatus;
@@ -47,18 +53,24 @@ class PrivacyServiceTest {
 
     @Mock private UserRepository userRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
+    @Mock private DeviceSessionRepository deviceSessionRepository;
+    @Mock private EmailVerificationRepository emailVerificationRepository;
     @Mock private UserConsentRepository userConsentRepository;
     @Mock private CustomerAddressRepository customerAddressRepository;
     @Mock private StaffProfileRepository staffProfileRepository;
     @Mock private WorkShiftRepository workShiftRepository;
+    @Mock private ShiftCheckinRepository shiftCheckinRepository;
     @Mock private CccdTempPhotoStorage cccdTempPhotoStorage;
     @Mock private AvatarPhotoStorage avatarPhotoStorage;
+    @Mock private SelfiePhotoStorage selfiePhotoStorage;
+    @Mock private AuditLogService auditLogService;
 
     @Mock private StaffSpecialtyRepository staffSpecialtyRepository;
     @Mock private StaffServiceZoneRepository staffServiceZoneRepository;
     @Mock private ServiceZoneRepository serviceZoneRepository;
     @Mock private CccdCryptoService cccdCryptoService;
     @Mock private ConsentService consentService;
+    @Mock private EmailVerificationService emailVerificationService;
 
     private PasswordEncoder passwordEncoder;
     private PrivacyService privacyService;
@@ -70,17 +82,23 @@ class PrivacyServiceTest {
         privacyService = new PrivacyServiceImpl(
                 userRepository,
                 refreshTokenRepository,
+                deviceSessionRepository,
+                emailVerificationRepository,
                 userConsentRepository,
                 customerAddressRepository,
                 staffProfileRepository,
                 workShiftRepository,
+                shiftCheckinRepository,
                 cccdTempPhotoStorage,
                 avatarPhotoStorage,
-                passwordEncoder
+                selfiePhotoStorage,
+                passwordEncoder,
+                auditLogService
         );
         staffService = new StaffServiceImpl(
                 userRepository,
                 refreshTokenRepository,
+                deviceSessionRepository,
                 staffProfileRepository,
                 staffSpecialtyRepository,
                 staffServiceZoneRepository,
@@ -89,7 +107,9 @@ class PrivacyServiceTest {
                 cccdCryptoService,
                 cccdTempPhotoStorage,
                 avatarPhotoStorage,
-                consentService
+                consentService,
+                auditLogService,
+                emailVerificationService
         );
     }
 
@@ -108,7 +128,7 @@ class PrivacyServiceTest {
                 .build();
 
         when(userRepository.findById(customerId)).thenReturn(Optional.of(customer));
-        when(refreshTokenRepository.revokeAllActiveByUserId(eq(customerId), any())).thenReturn(2);
+        when(refreshTokenRepository.revokeAllActiveByUserId(eq(customerId), any(), any())).thenReturn(2);
         when(userConsentRepository.revokeAllActiveByUserId(eq(customerId), any())).thenReturn(1);
         when(customerAddressRepository.deleteAllByUserId(customerId)).thenReturn(3);
         when(staffProfileRepository.findById(customerId)).thenReturn(Optional.empty());
@@ -125,9 +145,11 @@ class PrivacyServiceTest {
 
         assertThat(customer.getPhoneNumber()).startsWith("DEL_").hasSize(20);
         assertThat(customer.getEmail()).isNull();
+        assertThat(customer.isEmailVerified()).isFalse();
         assertThat(customer.getPasswordHash()).isEqualTo(PrivacyServiceImpl.DELETED_PASSWORD_SENTINEL);
         assertThat(customer.isActive()).isFalse();
 
+        verify(emailVerificationRepository).deleteAllByUserId(customerId);
         verifyNoInteractions(workShiftRepository, cccdTempPhotoStorage, avatarPhotoStorage);
         verify(userRepository).save(customer);
     }
@@ -225,7 +247,7 @@ class PrivacyServiceTest {
                 .build();
 
         when(userRepository.findById(staffId)).thenReturn(Optional.of(staffUser));
-        when(refreshTokenRepository.revokeAllActiveByUserId(eq(staffId), any())).thenReturn(1);
+        when(refreshTokenRepository.revokeAllActiveByUserId(eq(staffId), any(), any())).thenReturn(1);
         when(userConsentRepository.revokeAllActiveByUserId(eq(staffId), any())).thenReturn(2);
         when(customerAddressRepository.deleteAllByUserId(staffId)).thenReturn(0);
         when(staffProfileRepository.findById(staffId)).thenReturn(Optional.of(profile));

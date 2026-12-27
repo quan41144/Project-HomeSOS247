@@ -31,15 +31,16 @@ export function AdminStaffPage() {
   const [cccdFilter, setCccdFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // Modal tạo thợ mới
+  // Modal tạo thợ mới (admin chỉ cấp SĐT; backend sinh mật khẩu tạm ngẫu nhiên, trả về 1 lần)
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [createdStaff, setCreatedStaff] = useState<{
+    staffCode: string;
+    phone: string;
+    initialPassword: string;
+  } | null>(null);
   const [form, setForm] = useState({
-    fullName: '',
     phoneNumber: '',
-    email: '',
-    level: 'LEVEL_1',
-    cccdNumber: '',
   });
 
   // Modal duyệt CCCD
@@ -85,36 +86,31 @@ export function AdminStaffPage() {
 
   const kpi = {
     total: rows.length,
-    pendingCccd: rows.filter((r) => r.cccdStatus === 'PENDING').length,
+    pendingCccd: rows.filter((r) => r.cccdSubmitted && r.cccdStatus === 'PENDING').length,
     active: rows.filter((r) => r.accountStatus === 'ACTIVE').length,
     locked: rows.filter((r) => r.accountStatus !== 'ACTIVE').length,
   };
 
   const handleCreateStaff = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.fullName.trim() || !form.phoneNumber.trim() || !form.cccdNumber.trim()) {
-      toast.error('Vui lòng nhập đủ Họ tên, SĐT và Số CCCD');
+    const phone = form.phoneNumber.trim();
+    if (!/^0\d{9}$/.test(phone)) {
+      toast.error('Số điện thoại phải gồm 10 chữ số, bắt đầu bằng số 0');
       return;
     }
     setCreating(true);
     try {
-      const res = await adminApi.createStaff({
-        fullName: form.fullName.trim(),
-        phoneNumber: form.phoneNumber.trim(),
-        email: form.email.trim() || undefined,
-        level: form.level,
-        cccdNumber: form.cccdNumber.trim(),
+      const res = await adminApi.createStaff({ phoneNumber: phone });
+      setCreatedStaff({
+        staffCode: res.staffCode,
+        phone,
+        initialPassword: res.initialPassword,
       });
-      toast.success(
-        res?.initialPassword
-          ? `Đã tạo thợ ${res.staffCode} · Mật khẩu tạm: ${res.initialPassword}`
-          : 'Đã tạo tài khoản kỹ thuật viên thành công'
-      );
       setCreateOpen(false);
-      setForm({ fullName: '', phoneNumber: '', email: '', level: 'LEVEL_1', cccdNumber: '' });
+      setForm({ phoneNumber: '' });
       await fetchStaff();
     } catch (err) {
-      toast.error(extractError(err, 'Tạo kỹ thuật viên thất bại'));
+      toast.error(extractError(err, 'Tạo tài khoản kỹ thuật viên thất bại'));
     } finally {
       setCreating(false);
     }
@@ -280,15 +276,21 @@ export function AdminStaffPage() {
                   <tr key={s.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3.5 font-bold text-blue-600">{s.staffCode}</td>
                     <td className="px-4 py-3.5">
-                      <p className="font-bold text-slate-900">{s.fullName}</p>
+                      <p className="font-bold text-slate-900">
+                        {s.fullName || <span className="font-medium italic text-slate-400">Chưa khai hồ sơ</span>}
+                      </p>
                       <p className="text-[11px] text-slate-500">{s.phoneNumber}</p>
                     </td>
                     <td className="px-4 py-3.5 font-semibold text-slate-600">{s.level}</td>
                     <td className="px-4 py-3.5 font-mono tracking-widest text-slate-700">
-                      {s.maskedCccd || '************'}
+                      {s.maskedCccd || '—'}
                     </td>
                     <td className="px-4 py-3.5">
-                      {isApproved ? (
+                      {!s.cccdSubmitted ? (
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
+                          Chưa nộp CCCD
+                        </span>
+                      ) : isApproved ? (
                         <span className="rounded-full bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-600">
                           Đã duyệt
                         </span>
@@ -321,13 +323,18 @@ export function AdminStaffPage() {
                       <div className="inline-flex items-center gap-2">
                         <button
                           type="button"
+                          disabled={!s.cccdSubmitted}
                           onClick={() => {
                             setReviewTarget(s);
                             setRejectReason('');
                           }}
-                          className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-600 hover:bg-blue-100"
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                            s.cccdSubmitted
+                              ? 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100'
+                              : 'border-slate-200 bg-slate-100 text-slate-400'
+                          }`}
                         >
-                          {isApproved ? 'Hồ sơ' : 'Duyệt CCCD'}
+                          {!s.cccdSubmitted ? 'Chờ nộp CCCD' : isApproved ? 'Hồ sơ' : 'Duyệt CCCD'}
                         </button>
                         {!isTerminated && (
                           <button
@@ -359,63 +366,24 @@ export function AdminStaffPage() {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-md rounded-2xl">
           <DialogHeader>
-            <DialogTitle>Thêm kỹ thuật viên mới</DialogTitle>
+            <DialogTitle>Tạo tài khoản kỹ thuật viên</DialogTitle>
             <DialogDescription>
-              Tài khoản mới sẽ yêu cầu đổi mật khẩu ngay lần đăng nhập đầu tiên.
+              Chỉ cấp SĐT; hệ thống sinh mật khẩu tạm ngẫu nhiên và hiển thị một lần sau khi tạo.
+              Thợ tự đổi mật khẩu và tự khai hồ sơ cá nhân, CCCD (mã hóa) ở lần đăng nhập đầu tiên.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateStaff} className="space-y-3">
             <div className="space-y-1">
-              <Label htmlFor="staff-name">Họ và tên *</Label>
-              <Input
-                id="staff-name"
-                value={form.fullName}
-                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                placeholder="Nguyễn Văn A"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="staff-phone">Số điện thoại *</Label>
+              <Label htmlFor="staff-phone">Số điện thoại thợ *</Label>
               <Input
                 id="staff-phone"
                 value={form.phoneNumber}
-                onChange={(e) => setForm({ ...form, phoneNumber: e.target.value })}
+                onChange={(e) => setForm({ phoneNumber: e.target.value })}
                 placeholder="0912345678"
               />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="staff-email">Email</Label>
-              <Input
-                id="staff-email"
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="tho@homesos247.vn"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor="staff-cccd">Số CCCD (12 số) *</Label>
-                <Input
-                  id="staff-cccd"
-                  value={form.cccdNumber}
-                  onChange={(e) => setForm({ ...form, cccdNumber: e.target.value })}
-                  placeholder="001200012345"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="staff-level">Cấp bậc</Label>
-                <select
-                  id="staff-level"
-                  value={form.level}
-                  onChange={(e) => setForm({ ...form, level: e.target.value })}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
-                >
-                  <option value="LEVEL_1">LEVEL_1 (Cơ bản)</option>
-                  <option value="LEVEL_2">LEVEL_2 (Chuyên sâu)</option>
-                  <option value="LEVEL_3">LEVEL_3 (Trưởng nhóm)</option>
-                </select>
-              </div>
+            <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] text-blue-800">
+              Mật khẩu tạm sinh ngẫu nhiên (12 ký tự) và chỉ hiển thị duy nhất 1 lần · Mã thợ được sinh tự động (KTV-xxxxxx).
             </div>
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
@@ -436,14 +404,18 @@ export function AdminStaffPage() {
           <DialogHeader>
             <DialogTitle>Hồ sơ CCCD · {reviewTarget?.staffCode}</DialogTitle>
             <DialogDescription>
-              {reviewTarget?.fullName} — {reviewTarget?.phoneNumber}
+              {reviewTarget?.fullName || 'Chưa khai hồ sơ'} — {reviewTarget?.phoneNumber}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <p>
+                <span className="text-slate-500">Hồ sơ cá nhân:</span>{' '}
+                <strong>{reviewTarget?.profileCompleted ? 'Đã khai' : 'Chưa hoàn thiện'}</strong>
+              </p>
+              <p className="mt-1">
                 <span className="text-slate-500">Số CCCD:</span>{' '}
-                <strong className="font-mono">{reviewTarget?.maskedCccd || '************'}</strong>
+                <strong className="font-mono">{reviewTarget?.maskedCccd || 'Chưa nộp CCCD'}</strong>
               </p>
               <p className="mt-1">
                 <span className="text-slate-500">Trạng thái hiện tại:</span>{' '}
@@ -464,7 +436,7 @@ export function AdminStaffPage() {
             <Button
               type="button"
               variant="outline"
-              disabled={reviewing}
+              disabled={reviewing || !reviewTarget?.cccdSubmitted}
               onClick={() => handleReviewCccd('REJECTED')}
               className="border-red-200 text-red-600 hover:bg-red-50"
             >
@@ -473,7 +445,7 @@ export function AdminStaffPage() {
             </Button>
             <Button
               type="button"
-              disabled={reviewing}
+              disabled={reviewing || !reviewTarget?.cccdSubmitted}
               onClick={() => handleReviewCccd('APPROVED')}
               className="bg-green-600 hover:bg-green-700"
             >
@@ -530,6 +502,58 @@ export function AdminStaffPage() {
             >
               {lockSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Xác nhận
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Modal 4: Thông tin tài khoản vừa tạo (mật khẩu tạm chỉ hiển thị 1 lần) */}
+      <Dialog open={!!createdStaff} onOpenChange={(open) => !open && setCreatedStaff(null)}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Đã tạo tài khoản kỹ thuật viên</DialogTitle>
+            <DialogDescription>
+              Mật khẩu tạm chỉ hiển thị một lần. Hãy sao chép và gửi cho thợ; thợ bắt buộc đổi mật khẩu
+              ở lần đăng nhập đầu tiên trước khi dùng các chức năng khác.
+            </DialogDescription>
+          </DialogHeader>
+          {createdStaff && (
+            <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+              <p>
+                Mã thợ: <strong>{createdStaff.staffCode}</strong>
+              </p>
+              <p>
+                Số điện thoại: <strong>{createdStaff.phone}</strong>
+              </p>
+              <p>
+                Mật khẩu tạm:{' '}
+                <strong className="font-mono text-sm tracking-wide">{createdStaff.initialPassword}</strong>
+              </p>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                if (!createdStaff) return;
+                try {
+                  await navigator.clipboard.writeText(
+                    `SĐT: ${createdStaff.phone} | Mật khẩu tạm: ${createdStaff.initialPassword}`
+                  );
+                  toast.success('Đã sao chép thông tin đăng nhập');
+                } catch {
+                  toast.error('Trình duyệt không cho phép sao chép tự động, vui lòng ghi lại thủ công');
+                }
+              }}
+            >
+              Sao chép
+            </Button>
+            <Button
+              type="button"
+              className="bg-blue-600 hover:bg-blue-700"
+              onClick={() => setCreatedStaff(null)}
+            >
+              Đã lưu mật khẩu
             </Button>
           </DialogFooter>
         </DialogContent>

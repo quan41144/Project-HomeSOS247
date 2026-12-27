@@ -47,14 +47,14 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register({
+      const res = await register({
         fullName: fullName.trim(),
         phoneNumber: phoneNumber.trim(),
         email: email.trim(),
         password,
       });
-      toast.success('Đăng ký thành công!');
-      navigate('/customer/consents', { replace: true });
+      toast.success('Đăng ký thành công! Vui lòng kiểm tra email để lấy mã xác minh.');
+      navigate('/verify-email', { replace: true, state: { email: res.email || email.trim() } });
     } catch (err) {
       const msg = axios.isAxiosError(err)
         ? err.response?.data?.message || 'Đăng ký thất bại'

@@ -5,6 +5,7 @@ import { Camera, ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
 import { useAuth } from '@/contexts/AuthContext';
+import { DeviceSessionsPanel } from '@/components/DeviceSessionsPanel';
 import { axiosClient } from '@/lib/axiosClient';
 import { compressImage, formatFileSize } from '@/lib/imageCompressor';
 import type { CompressedImageResult } from '@/lib/imageCompressor';
@@ -176,6 +177,8 @@ export function AccountPage() {
               </div>
             )}
           </div>
+
+          <DeviceSessionsPanel />
 
           <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <Link

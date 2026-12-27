@@ -71,10 +71,20 @@ services:
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CONSENT_ALLOWED_VERSIONS: ${CONSENT_ALLOWED_VERSIONS:-v2026.01}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-log}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@homesos247.vn}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-true}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-true}
     ports:
       - "127.0.0.1:8081:8081"
     volumes:
       - user_staff_data:/app/data
+      - user_staff_cccd_tmp:/app/data/cccd-tmp
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health || exit 1"]
       interval: 15s
@@ -224,6 +234,7 @@ services:
 volumes:
   pgdata:
   user_staff_data:
+  user_staff_cccd_tmp:
 
 networks:
   homesos-net:

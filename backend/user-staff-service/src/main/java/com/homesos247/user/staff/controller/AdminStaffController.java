@@ -28,8 +28,10 @@ public class AdminStaffController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<StaffProfileResponse> create(@Valid @RequestBody CreateStaffRequest req) {
-        return ApiResponse.ok("Tạo tài khoản kỹ thuật viên thành công", staffService.createStaff(req));
+    public ApiResponse<CreateStaffResponse> create(@Valid @RequestBody CreateStaffRequest req) {
+        return ApiResponse.ok(
+                "Đã tạo tài khoản kỹ thuật viên với mật khẩu tạm (thợ phải đổi lần đầu và tự khai hồ sơ)",
+                staffService.createStaff(req));
     }
 
     @GetMapping

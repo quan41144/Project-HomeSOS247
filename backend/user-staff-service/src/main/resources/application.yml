@@ -29,6 +29,14 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: false
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:true}
 management:
   endpoints:
     web:
@@ -39,10 +47,19 @@ app:
     jwt-secret: ${JWT_SECRET}
     internal-service-token: ${INTERNAL_SERVICE_TOKEN}
     initial-admin-password: ${INITIAL_ADMIN_PASSWORD:}
-    access-token-ttl: PT15M
-    refresh-token-ttl: P7D
+    access-token-ttl: PT10M
+    refresh-token-ttl: P3D
     cccd-encryption-key-base64: ${CCCD_ENCRYPTION_KEY_BASE64}
     cccd-hmac-secret: ${CCCD_HMAC_SECRET}
+  consent:
+    allowed-policy-versions: ${CONSENT_ALLOWED_VERSIONS:v2026.01}
+  email:
+    # log = chỉ ghi log (dev/mock, lấy mã từ log container); smtp = gửi email thật qua cấu hình spring.mail
+    provider: ${EMAIL_PROVIDER:log}
+    from: ${MAIL_FROM:no-reply@homesos247.vn}
+    verification-ttl: PT10M
+    resend-cooldown-seconds: 60
+    max-attempts: 5
   storage:
     provider: ${STORAGE_PROVIDER:local}
     cccd-temp-dir: ${CCCD_TEMP_DIR:./data/cccd-tmp}

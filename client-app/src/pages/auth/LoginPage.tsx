@@ -201,6 +201,12 @@ export function LoginPage() {
             Đăng ký ngay
           </Link>
         </p>
+        <p className="mt-2 text-center text-[12px] text-slate-500">
+          Chưa xác minh email?{' '}
+          <Link to="/verify-email" className="font-semibold text-blue-600 hover:underline">
+            Nhập mã xác minh
+          </Link>
+        </p>
       </div>
     </div>
   );

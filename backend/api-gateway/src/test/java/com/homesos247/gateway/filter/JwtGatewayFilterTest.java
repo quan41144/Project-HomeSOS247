@@ -1,5 +1,7 @@
 package com.homesos247.gateway.filter;
 
+import com.homesos247.gateway.client.SessionValidationClient;
+import com.homesos247.gateway.client.SessionValidationClient.SessionValidationResult;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +21,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -28,6 +31,8 @@ class JwtGatewayFilterTest {
 
     private static final String INTERNAL_TOKEN = "test-internal-service-token-value";
     private static final String JWT_SECRET = "this-is-a-test-jwt-secret-key-at-least-32-bytes-long";
+    private static final String USER_ID = "11111111-1111-1111-1111-111111111111";
+    private static final UUID SESSION_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
 
     private SecretKey signingKey;
     private JwtGatewayFilter jwtFilter;
@@ -36,7 +41,9 @@ class JwtGatewayFilterTest {
     @BeforeEach
     void setUp() {
         signingKey = Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8));
-        jwtFilter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET);
+        SessionValidationClient activeClient = (sid, uid) ->
+                Mono.just(SessionValidationResult.active(sid, uid));
+        jwtFilter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET, activeClient);
         internalFilter = new InternalBlockWebFilter();
     }
 
@@ -148,8 +155,9 @@ class JwtGatewayFilterTest {
     @Test
     void protectedRoute_withExpiredToken_returns401() {
         String expired = Jwts.builder()
-                .subject("user-1")
+                .subject(USER_ID)
                 .claim("role", "ADMIN")
+                .claim("sid", SESSION_ID.toString())
                 .expiration(Date.from(Instant.now().minusSeconds(60)))
                 .signWith(signingKey)
                 .compact();
@@ -174,8 +182,9 @@ class JwtGatewayFilterTest {
                 "another-completely-different-secret-key-over-32-bytes".getBytes(StandardCharsets.UTF_8)
         );
         String forged = Jwts.builder()
-                .subject("user-1")
+                .subject(USER_ID)
                 .claim("role", "ADMIN")
+                .claim("sid", SESSION_ID.toString())
                 .expiration(Date.from(Instant.now().plusSeconds(3600)))
                 .signWith(wrongKey)
                 .compact();
@@ -197,8 +206,9 @@ class JwtGatewayFilterTest {
     @Test
     void protectedRoute_withValidToken_overwritesIdentityHeaders() {
         String token = Jwts.builder()
-                .subject("real-user-uuid")
+                .subject(USER_ID)
                 .claim("role", "CUSTOMER")
+                .claim("sid", SESSION_ID.toString())
                 .expiration(Date.from(Instant.now().plusSeconds(3600)))
                 .signWith(signingKey)
                 .compact();
@@ -208,6 +218,7 @@ class JwtGatewayFilterTest {
                 .header("X-User-Id", "spoofed-admin-id")
                 .header("X-User-Role", "ADMIN")
                 .header("X-Internal-Token", "spoofed-token")
+                .header("X-Session-Id", "spoofed-session")
                 .build();
         MockServerWebExchange exchange = MockServerWebExchange.from(request);
 
@@ -221,8 +232,9 @@ class JwtGatewayFilterTest {
 
         ServerWebExchange forwarded = captured.get();
         assertNotNull(forwarded);
-        assertEquals("real-user-uuid", forwarded.getRequest().getHeaders().getFirst("X-User-Id"));
+        assertEquals(USER_ID, forwarded.getRequest().getHeaders().getFirst("X-User-Id"));
         assertEquals("CUSTOMER", forwarded.getRequest().getHeaders().getFirst("X-User-Role"));
+        assertEquals(SESSION_ID.toString(), forwarded.getRequest().getHeaders().getFirst("X-Session-Id"));
         assertEquals(INTERNAL_TOKEN, forwarded.getRequest().getHeaders().getFirst("X-Internal-Token"));
     }
 
@@ -247,8 +259,9 @@ class JwtGatewayFilterTest {
     @Test
     void protectedAiRoute_validToken_forwardsInternalTokenAndRealIdentity() {
         String token = Jwts.builder()
-                .subject("customer-uuid")
+                .subject(USER_ID)
                 .claim("role", "CUSTOMER")
+                .claim("sid", SESSION_ID.toString())
                 .expiration(Date.from(Instant.now().plusSeconds(3600)))
                 .signWith(signingKey)
                 .compact();
@@ -266,9 +279,108 @@ class JwtGatewayFilterTest {
             return Mono.empty();
         })).verifyComplete();
 
-        assertEquals("customer-uuid", captured.get().getRequest().getHeaders().getFirst("X-User-Id"));
+        assertEquals(USER_ID, captured.get().getRequest().getHeaders().getFirst("X-User-Id"));
         assertEquals("CUSTOMER", captured.get().getRequest().getHeaders().getFirst("X-User-Role"));
         assertEquals(INTERNAL_TOKEN, captured.get().getRequest().getHeaders().getFirst("X-Internal-Token"));
+    }
+
+    @Test
+    void mustChangePasswordToken_blocksProtectedRoutesWith403() {
+        String token = Jwts.builder()
+                .subject(USER_ID)
+                .claim("role", "STAFF")
+                .claim("sid", SESSION_ID.toString())
+                .claim("mustChangePassword", true)
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(signingKey)
+                .compact();
+
+        for (String path : new String[]{
+                "/api/v1/staff/me",
+                "/api/v1/staff/me/shifts",
+                "/api/v1/consents",
+                "/api/v1/addresses",
+                "/api/v1/ai/chat"
+        }) {
+            MockServerHttpRequest request = MockServerHttpRequest.get(path)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .build();
+            MockServerWebExchange exchange = MockServerWebExchange.from(request);
+
+            AtomicBoolean called = new AtomicBoolean(false);
+            StepVerifier.create(jwtFilter.filter(exchange, ex -> {
+                called.set(true);
+                return Mono.empty();
+            })).verifyComplete();
+
+            assertFalse(called.get(), "path must be blocked before password change: " + path);
+            assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode(), "path=" + path);
+            assertJsonUtf8(exchange);
+            StepVerifier.create(exchange.getResponse().getBodyAsString())
+                    .assertNext(body -> assertTrue(body.contains("MUST_CHANGE_PASSWORD")))
+                    .verifyComplete();
+        }
+    }
+
+    @Test
+    void mustChangePasswordToken_allowsChangePasswordMeAndLogout() {
+        String token = Jwts.builder()
+                .subject(USER_ID)
+                .claim("role", "ADMIN")
+                .claim("sid", SESSION_ID.toString())
+                .claim("mustChangePassword", true)
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(signingKey)
+                .compact();
+
+        MockServerHttpRequest[] allowedRequests = new MockServerHttpRequest[]{
+                MockServerHttpRequest.post("/api/v1/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build(),
+                MockServerHttpRequest.post("/api/v1/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build(),
+                MockServerHttpRequest.get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build(),
+                MockServerHttpRequest.get("/api/v1/auth/devices")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build()
+        };
+
+        for (MockServerHttpRequest request : allowedRequests) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(request);
+            AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+            StepVerifier.create(jwtFilter.filter(exchange, ex -> {
+                captured.set(ex);
+                return Mono.empty();
+            })).verifyComplete();
+
+            assertNotNull(captured.get(), "path should be allowed: " + request.getPath());
+            assertEquals(USER_ID, captured.get().getRequest().getHeaders().getFirst("X-User-Id"));
+            assertEquals("ADMIN", captured.get().getRequest().getHeaders().getFirst("X-User-Role"));
+        }
+    }
+
+    @Test
+    void mustChangePasswordFalseToken_passesProtectedRoute() {
+        String token = Jwts.builder()
+                .subject(USER_ID)
+                .claim("role", "STAFF")
+                .claim("sid", SESSION_ID.toString())
+                .claim("mustChangePassword", false)
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(signingKey)
+                .compact();
+        MockServerHttpRequest request = MockServerHttpRequest.get("/api/v1/staff/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+        StepVerifier.create(jwtFilter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        })).verifyComplete();
+        assertNotNull(captured.get());
+        assertEquals(USER_ID, captured.get().getRequest().getHeaders().getFirst("X-User-Id"));
+        assertEquals("STAFF", captured.get().getRequest().getHeaders().getFirst("X-User-Role"));
+        assertEquals(SESSION_ID.toString(), captured.get().getRequest().getHeaders().getFirst("X-Session-Id"));
     }
 
     @Test
@@ -308,6 +420,144 @@ class JwtGatewayFilterTest {
         assertFalse(called.get());
         assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
         assertJsonUtf8(exchange);
+    }
+
+    private String validToken(String subject, String sid, String role) {
+        var builder = Jwts.builder()
+                .subject(subject)
+                .claim("role", role)
+                .expiration(Date.from(Instant.now().plusSeconds(3600)))
+                .signWith(signingKey);
+        if (sid != null) {
+            builder.claim("sid", sid);
+        }
+        return builder.compact();
+    }
+
+    @Test
+    void protectedRoute_withoutSidClaim_returns401SessionRequired() {
+        String token = validToken(USER_ID, null, "CUSTOMER");
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build());
+
+        StepVerifier.create(jwtFilter.filter(exchange, ex -> Mono.empty())).verifyComplete();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        StepVerifier.create(exchange.getResponse().getBodyAsString())
+                .assertNext(body -> assertTrue(body.contains("SESSION_REQUIRED")))
+                .verifyComplete();
+    }
+
+    @Test
+    void protectedRoute_withNonUuidSubject_returns401InvalidTokenClaims() {
+        String token = validToken("smoke-customer", SESSION_ID.toString(), "CUSTOMER");
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build());
+
+        StepVerifier.create(jwtFilter.filter(exchange, ex -> Mono.empty())).verifyComplete();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        StepVerifier.create(exchange.getResponse().getBodyAsString())
+                .assertNext(body -> assertTrue(body.contains("INVALID_TOKEN_CLAIMS")))
+                .verifyComplete();
+    }
+
+    @Test
+    void protectedRoute_withReplacedSession_returns401DeviceReplaced() {
+        SessionValidationClient replacedClient = (sid, uid) -> Mono.just(
+                SessionValidationResult.revoked(sid, uid, "REPLACED", "REPLACED_BY_NEW_DEVICE"));
+        JwtGatewayFilter filter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET, replacedClient);
+        String token = validToken(USER_ID, SESSION_ID.toString(), "CUSTOMER");
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build());
+
+        StepVerifier.create(filter.filter(exchange, ex -> Mono.empty())).verifyComplete();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        StepVerifier.create(exchange.getResponse().getBodyAsString())
+                .assertNext(body -> assertTrue(body.contains("DEVICE_REPLACED")))
+                .verifyComplete();
+    }
+
+    @Test
+    void protectedRoute_withRevokedSession_returns401SessionRevoked() {
+        SessionValidationClient revokedClient = (sid, uid) -> Mono.just(
+                SessionValidationResult.revoked(sid, uid, "LOGGED_OUT", "USER_LOGOUT"));
+        JwtGatewayFilter filter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET, revokedClient);
+        String token = validToken(USER_ID, SESSION_ID.toString(), "CUSTOMER");
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build());
+
+        StepVerifier.create(filter.filter(exchange, ex -> Mono.empty())).verifyComplete();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        StepVerifier.create(exchange.getResponse().getBodyAsString())
+                .assertNext(body -> assertTrue(body.contains("SESSION_REVOKED")))
+                .verifyComplete();
+    }
+
+    @Test
+    void protectedRoute_withUnknownSession_returns401SessionInvalid() {
+        SessionValidationClient unknownClient = (sid, uid) -> Mono.just(
+                new SessionValidationResult(true, sid, uid, false, null, "NOT_FOUND"));
+        JwtGatewayFilter filter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET, unknownClient);
+        String token = validToken(USER_ID, SESSION_ID.toString(), "CUSTOMER");
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build());
+
+        StepVerifier.create(filter.filter(exchange, ex -> Mono.empty())).verifyComplete();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+        StepVerifier.create(exchange.getResponse().getBodyAsString())
+                .assertNext(body -> assertTrue(body.contains("SESSION_INVALID")))
+                .verifyComplete();
+    }
+
+    @Test
+    void protectedRoute_whenSessionServiceUnavailable_returns503() {
+        SessionValidationClient unavailableClient = (sid, uid) -> Mono.just(
+                SessionValidationResult.unreachable());
+        JwtGatewayFilter filter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET, unavailableClient);
+        String token = validToken(USER_ID, SESSION_ID.toString(), "CUSTOMER");
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).build());
+
+        StepVerifier.create(filter.filter(exchange, ex -> Mono.empty())).verifyComplete();
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exchange.getResponse().getStatusCode());
+        StepVerifier.create(exchange.getResponse().getBodyAsString())
+                .assertNext(body -> assertTrue(body.contains("SESSION_CHECK_UNAVAILABLE")))
+                .verifyComplete();
+    }
+
+    @Test
+    void publicAuthPostRoutes_skipSessionValidation() {
+        SessionValidationClient mustNotBeCalled = (sid, uid) -> {
+            throw new AssertionError("Public auth route must not validate device session");
+        };
+        JwtGatewayFilter filter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET, mustNotBeCalled);
+
+        for (String path : new String[]{
+                "/api/v1/auth/login",
+                "/api/v1/auth/register",
+                "/api/v1/auth/verify-email",
+                "/api/v1/auth/resend-verification",
+                "/api/v1/auth/refresh"}) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(
+                    MockServerHttpRequest.post(path).build());
+            AtomicBoolean called = new AtomicBoolean(false);
+            StepVerifier.create(filter.filter(exchange, ex -> {
+                called.set(true);
+                return Mono.empty();
+            })).verifyComplete();
+            assertTrue(called.get(), "path=" + path);
+        }
     }
 
     private void assertJsonUtf8(MockServerWebExchange exchange) {

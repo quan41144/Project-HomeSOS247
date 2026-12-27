@@ -1,5 +1,7 @@
 package com.homesos247.gateway.filter;
 
+import com.homesos247.gateway.client.SessionValidationClient;
+
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -24,6 +26,7 @@ import reactor.core.publisher.Mono;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.UUID;
 
 @Component
 public class JwtGatewayFilter implements GlobalFilter, Ordered {
@@ -31,6 +34,7 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
     private static final String HEADER_INTERNAL_TOKEN = "X-Internal-Token";
     private static final String HEADER_USER_ID = "X-User-Id";
     private static final String HEADER_USER_ROLE = "X-User-Role";
+    private static final String HEADER_SESSION_ID = "X-Session-Id";
 
     private static final MediaType JSON_UTF8 = new MediaType("application", "json", StandardCharsets.UTF_8);
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
@@ -38,6 +42,8 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
     private static final List<String> PUBLIC_POST_PATHS = List.of(
             "/api/v1/auth/login",
             "/api/v1/auth/register",
+            "/api/v1/auth/verify-email",
+            "/api/v1/auth/resend-verification",
             "/api/v1/auth/refresh"
     );
 
@@ -48,10 +54,12 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
 
     private final String internalServiceToken;
     private final SecretKey jwtKey;
+    private final SessionValidationClient sessionValidationClient;
 
     public JwtGatewayFilter(
             @Value("${app.internal-service-token}") String internalServiceToken,
-            @Value("${app.jwt.secret}") String jwtSecret
+            @Value("${app.jwt.secret}") String jwtSecret,
+            SessionValidationClient sessionValidationClient
     ) {
         if (internalServiceToken == null || internalServiceToken.isBlank()) {
             throw new IllegalStateException("INTERNAL_SERVICE_TOKEN is required");
@@ -61,6 +69,7 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
         }
         this.internalServiceToken = internalServiceToken;
         this.jwtKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        this.sessionValidationClient = sessionValidationClient;
     }
 
     @Override
@@ -108,24 +117,77 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
 
         String userId = claims.getSubject();
         String role = claims.get("role", String.class);
+        String sessionId = claims.get("sid", String.class);
         if (userId == null || userId.isBlank() || role == null || role.isBlank()) {
             return writeError(exchange.getResponse(), HttpStatus.UNAUTHORIZED,
                     "INVALID_TOKEN_CLAIMS", "Token missing required user claims");
         }
+        if (sessionId == null || sessionId.isBlank()) {
+            return writeError(exchange.getResponse(), HttpStatus.UNAUTHORIZED,
+                    "SESSION_REQUIRED", "Token missing session identifier");
+        }
+        UUID userUuid;
+        UUID sessionUuid;
+        try {
+            userUuid = UUID.fromString(userId.trim());
+            sessionUuid = UUID.fromString(sessionId.trim());
+        } catch (IllegalArgumentException ex) {
+            return writeError(exchange.getResponse(), HttpStatus.UNAUTHORIZED,
+                    "INVALID_TOKEN_CLAIMS", "Token has invalid user or session identifier");
+        }
 
-        // Tùy chọn về sau: nếu muốn ép mustChangePassword ở tầng server, kiểm tra
-        // Boolean.TRUE.equals(claims.get("mustChangePassword", Boolean.class))
-        // và chỉ cho qua /api/v1/auth/change-password, /api/v1/auth/me, /api/v1/auth/logout.
+        // Bắt buộc đổi mật khẩu ở tầng server (ADMIN boot lần đầu / STAFF tạo với mật khẩu tạm)
+        boolean mustChangePassword = Boolean.TRUE.equals(claims.get("mustChangePassword", Boolean.class));
+
+        // Chế độ 1 thiết bị hoạt động: xác thực phiên realtime qua user-staff-service
+        return sessionValidationClient.validate(sessionUuid, userUuid)
+                .flatMap(result -> continueAfterSessionValidation(
+                        exchange, chain, request, method, path,
+                        userUuid, role.trim(), sessionUuid, mustChangePassword, result));
+    }
+
+    private Mono<Void> continueAfterSessionValidation(
+            ServerWebExchange exchange,
+            GatewayFilterChain chain,
+            ServerHttpRequest request,
+            HttpMethod method,
+            String path,
+            UUID userUuid,
+            String role,
+            UUID sessionUuid,
+            boolean mustChangePassword,
+            SessionValidationClient.SessionValidationResult result) {
+        if (!result.reachable()) {
+            return writeError(exchange.getResponse(), HttpStatus.SERVICE_UNAVAILABLE,
+                    "SESSION_CHECK_UNAVAILABLE", "Không thể xác minh phiên đăng nhập");
+        }
+        if (!result.active()) {
+            if ("REPLACED".equals(result.status())) {
+                return writeError(exchange.getResponse(), HttpStatus.UNAUTHORIZED,
+                        "DEVICE_REPLACED", "Tài khoản đã đăng nhập trên thiết bị khác; thiết bị này đã bị đăng xuất");
+            }
+            if (result.status() == null || "NOT_FOUND".equals(result.reason())
+                    || "USER_MISMATCH".equals(result.reason())) {
+                return writeError(exchange.getResponse(), HttpStatus.UNAUTHORIZED,
+                        "SESSION_INVALID", "Phiên đăng nhập không hợp lệ");
+            }
+            return writeError(exchange.getResponse(), HttpStatus.UNAUTHORIZED,
+                    "SESSION_REVOKED", "Phiên đăng nhập đã bị đăng xuất hoặc thu hồi");
+        }
+        if (mustChangePassword && !isAllowedBeforePasswordChange(method, path)) {
+            return writeError(exchange.getResponse(), HttpStatus.FORBIDDEN,
+                    "MUST_CHANGE_PASSWORD", "Bạn phải đổi mật khẩu trước khi tiếp tục");
+        }
 
         ServerHttpRequest mutated = request.mutate()
                 .headers(headers -> {
                     stripInternalHeaders(headers);
                     headers.set(HEADER_INTERNAL_TOKEN, internalServiceToken);
-                    headers.set(HEADER_USER_ID, userId.trim());
-                    headers.set(HEADER_USER_ROLE, role.trim());
+                    headers.set(HEADER_USER_ID, userUuid.toString());
+                    headers.set(HEADER_USER_ROLE, role);
+                    headers.set(HEADER_SESSION_ID, sessionUuid.toString());
                 })
                 .build();
-
         return chain.filter(exchange.mutate().request(mutated).build());
     }
 
@@ -139,10 +201,23 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
         return false;
     }
 
+    private boolean isAllowedBeforePasswordChange(HttpMethod method, String path) {
+        if (HttpMethod.POST.equals(method)) {
+            return "/api/v1/auth/change-password".equals(path)
+                    || "/api/v1/auth/logout".equals(path)
+                    || PATH_MATCHER.match("/api/v1/auth/devices/*/logout", path);
+        }
+        if (HttpMethod.GET.equals(method)) {
+            return "/api/v1/auth/me".equals(path) || "/api/v1/auth/devices".equals(path);
+        }
+        return false;
+    }
+
     private void stripInternalHeaders(HttpHeaders headers) {
         headers.remove(HEADER_INTERNAL_TOKEN);
         headers.remove(HEADER_USER_ID);
         headers.remove(HEADER_USER_ROLE);
+        headers.remove(HEADER_SESSION_ID);
     }
 
     private Mono<Void> writeError(ServerHttpResponse response, HttpStatus status, String errorCode, String message) {

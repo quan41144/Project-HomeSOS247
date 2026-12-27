@@ -41,7 +41,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void responseStatusExceptionFormatsAsApiResponse() throws Exception {
-        when(authService.login(any())).thenThrow(
+        when(authService.login(any(), any())).thenThrow(
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sai số điện thoại hoặc mật khẩu"));
 
         mockMvc.perform(post("/api/v1/auth/login")
@@ -61,7 +61,7 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(post("/api/v1/auth/register")
                         .header("X-Internal-Token", INTERNAL_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"phoneNumber\":\"0912345678\",\"password\":\"Password@123\",\"fullName\":\"Test User\"}"))
+                        .content("{\"phoneNumber\":\"0912345678\",\"email\":\"user@example.com\",\"password\":\"Password@123\",\"fullName\":\"Test User\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.errorCode").value("DATA_CONFLICT"));

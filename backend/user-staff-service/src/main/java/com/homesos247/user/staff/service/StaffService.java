@@ -9,10 +9,12 @@ import java.util.List;
 import java.util.UUID;
 
 public interface StaffService {
-    StaffProfileResponse createStaff(CreateStaffRequest req);
+    CreateStaffResponse createStaff(CreateStaffRequest req);
     List<StaffProfileResponse> listStaff(CccdStatus cccdStatus, EmploymentStatus employmentStatus);
     StaffProfileResponse getProfile(UUID staffUserId);
     StaffProfileResponse updateStaff(UUID staffUserId, UpdateStaffRequest req);
+    StaffProfileResponse updateMyProfile(UUID staffUserId, StaffSelfProfileRequest req);
+    StaffProfileResponse submitMyCccd(UUID staffUserId, SubmitCccdRequest req);
     StaffProfileResponse updateAvatar(UUID staffUserId, byte[] rawBytes);
     void uploadTempCccdPhoto(UUID staffUserId, CccdPhotoSide side, byte[] rawBytes);
     byte[] getDecryptedTempCccdPhoto(UUID adminUserId, UUID staffUserId, CccdPhotoSide side);

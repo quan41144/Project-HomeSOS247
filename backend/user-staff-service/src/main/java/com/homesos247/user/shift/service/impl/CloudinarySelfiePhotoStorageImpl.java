@@ -39,6 +39,8 @@ public class CloudinarySelfiePhotoStorageImpl implements SelfiePhotoStorage {
                             "folder", folder,
                             "public_id", publicId,
                             "resource_type", "image",
+                            // Ảnh Selfie cá nhân lưu dạng authenticated: không truy cập được bằng URL công khai
+                            "type", "authenticated",
                             "overwrite", true
                     )
             );
@@ -62,8 +64,14 @@ public class CloudinarySelfiePhotoStorageImpl implements SelfiePhotoStorage {
 
             @SuppressWarnings("unchecked")
             Map<String, Object> res = cloudinary.uploader().destroy(
-                    publicId, ObjectUtils.asMap("resource_type", "image", "invalidate", true));
-            return "ok".equals(res.get("result"));
+                    publicId,
+                    ObjectUtils.asMap(
+                            "resource_type", "image",
+                            "type", "authenticated",
+                            "invalidate", true));
+            Object result = res.get("result");
+            // "not found" = ảnh đã không còn trên Cloudinary (đã sạch, an toàn để đánh dấu purge)
+            return "ok".equals(result) || "not found".equals(result);
         } catch (IOException ex) {
             log.warn("Không xóa được ảnh Selfie quá hạn trên Cloudinary: {}", imageUrl, ex);
             return false;

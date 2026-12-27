@@ -52,11 +52,20 @@ class CloudinarySelfiePhotoStorageTest {
         verify(uploader).upload(bytesCaptor.capture(), optionsCaptor.capture());
         assertThat(bytesCaptor.getValue()[0]).isEqualTo((byte) 0xFF);
         assertThat(bytesCaptor.getValue()[1]).isEqualTo((byte) 0xD8);
-        assertThat(optionsCaptor.getValue()).containsEntry("folder", "homesos247/checkins");
+        assertThat(optionsCaptor.getValue())
+                .containsEntry("folder", "homesos247/checkins")
+                .containsEntry("type", "authenticated");
 
         boolean deleted = storage.deleteByRelativeUrl(url);
         assertThat(deleted).isTrue();
-        verify(uploader).destroy(eq("homesos247/checkins/abc-123"), any(Map.class));
+        ArgumentCaptor<Map> destroyOptionsCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(uploader).destroy(eq("homesos247/checkins/abc-123"), destroyOptionsCaptor.capture());
+        assertThat(destroyOptionsCaptor.getValue()).containsEntry("type", "authenticated");
+
+        // "not found" = ảnh đã bị xóa trước đó, vẫn coi là đã purge để job không lặp vô hạn
+        when(uploader.destroy(eq("homesos247/checkins/abc-123"), any(Map.class)))
+                .thenReturn(Map.of("result", "not found"));
+        assertThat(storage.deleteByRelativeUrl(url)).isTrue();
     }
 
     @Test

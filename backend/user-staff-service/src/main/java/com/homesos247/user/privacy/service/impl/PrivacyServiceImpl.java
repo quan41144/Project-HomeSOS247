@@ -2,13 +2,21 @@ package com.homesos247.user.privacy.service.impl;
 
 import com.homesos247.common.enums.Role;
 import com.homesos247.user.address.repository.CustomerAddressRepository;
+import com.homesos247.user.audit.service.AuditLogService;
+import com.homesos247.user.auth.SessionConstants;
+import com.homesos247.user.auth.entity.SessionStatus;
 import com.homesos247.user.auth.entity.User;
+import com.homesos247.user.auth.repository.DeviceSessionRepository;
+import com.homesos247.user.auth.repository.EmailVerificationRepository;
 import com.homesos247.user.auth.repository.RefreshTokenRepository;
 import com.homesos247.user.auth.repository.UserRepository;
 import com.homesos247.user.consent.repository.UserConsentRepository;
 import com.homesos247.user.privacy.dto.PrivacyDtos.*;
 import com.homesos247.user.privacy.service.PrivacyService;
+import com.homesos247.user.shift.entity.ShiftCheckin;
+import com.homesos247.user.shift.repository.ShiftCheckinRepository;
 import com.homesos247.user.shift.repository.WorkShiftRepository;
+import com.homesos247.user.shift.service.SelfiePhotoStorage;
 import com.homesos247.user.staff.entity.EmploymentStatus;
 import com.homesos247.user.staff.entity.StaffProfile;
 import com.homesos247.user.staff.repository.StaffProfileRepository;
@@ -23,6 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,13 +49,18 @@ public class PrivacyServiceImpl implements PrivacyService {
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final DeviceSessionRepository deviceSessionRepository;
+    private final EmailVerificationRepository emailVerificationRepository;
     private final UserConsentRepository userConsentRepository;
     private final CustomerAddressRepository customerAddressRepository;
     private final StaffProfileRepository staffProfileRepository;
     private final WorkShiftRepository workShiftRepository;
+    private final ShiftCheckinRepository shiftCheckinRepository;
     private final CccdTempPhotoStorage cccdTempPhotoStorage;
     private final AvatarPhotoStorage avatarPhotoStorage;
+    private final SelfiePhotoStorage selfiePhotoStorage;
     private final PasswordEncoder passwordEncoder;
+    private final AuditLogService auditLogService;
 
     @Override
     @Transactional
@@ -92,15 +108,39 @@ public class PrivacyServiceImpl implements PrivacyService {
         Instant now = Instant.now();
         UUID userId = user.getId();
 
-        int revokedTokens = refreshTokenRepository.revokeAllActiveByUserId(userId, now);
+        int revokedTokens = refreshTokenRepository.revokeAllActiveByUserId(
+                userId, now, SessionConstants.PRIVACY_DELETED);
+        deviceSessionRepository.revokeAllActiveByUserId(
+                userId, SessionStatus.ACTIVE, SessionStatus.REVOKED, now, SessionConstants.PRIVACY_DELETED);
         int revokedConsents = userConsentRepository.revokeAllActiveByUserId(userId, now);
         int deletedAddresses = customerAddressRepository.deleteAllByUserId(userId);
+        int deletedEmailVerifications = emailVerificationRepository.deleteAllByUserId(userId);
 
         int cancelledFutureShifts = 0;
+        int purgedSelfies = 0;
         Optional<StaffProfile> staffProfileOpt = staffProfileRepository.findById(userId);
         if (staffProfileOpt.isPresent()) {
             StaffProfile profile = staffProfileOpt.get();
             cancelledFutureShifts = workShiftRepository.cancelAllScheduledByStaffUserId(userId);
+
+            // Quyền xóa dữ liệu cá nhân: xóa ngay ảnh Selfie check-in thay vì chờ 90 ngày.
+            // Nếu storage lỗi tạm thời, giữ URL + đặt retentionExpiresAt=now để job dọn thử lại ngay.
+            List<ShiftCheckin> checkins = shiftCheckinRepository.findByStaffProfileUserId(userId);
+            if (!checkins.isEmpty()) {
+                for (ShiftCheckin c : checkins) {
+                    if (c.getSelfiePhotoUrl() == null
+                            || ShiftCheckin.PURGED_URL_SENTINEL.equals(c.getSelfiePhotoUrl())
+                            || ShiftCheckin.PURGED_ANONYMIZED_SENTINEL.equals(c.getSelfiePhotoUrl())) {
+                        continue;
+                    }
+                    c.setRetentionExpiresAt(now);
+                    if (selfiePhotoStorage.deleteByRelativeUrl(c.getSelfiePhotoUrl())) {
+                        c.setSelfiePhotoUrl(ShiftCheckin.PURGED_ANONYMIZED_SENTINEL);
+                        purgedSelfies++;
+                    }
+                }
+                shiftCheckinRepository.saveAll(checkins);
+            }
 
             cccdTempPhotoStorage.deleteAllForStaff(userId);
 
@@ -119,6 +159,8 @@ public class PrivacyServiceImpl implements PrivacyService {
 
         user.setPhoneNumber(buildAnonymizedPhone(userId));
         user.setEmail(null);
+        user.setEmailVerified(false);
+        user.setEmailVerifiedAt(null);
         user.setFullName(DELETED_FULL_NAME);
         user.setPasswordHash(DELETED_PASSWORD_SENTINEL);
         user.setActive(false);
@@ -126,8 +168,16 @@ public class PrivacyServiceImpl implements PrivacyService {
         userRepository.save(user);
 
         String auditReason = (reason == null || reason.isBlank()) ? "USER_REQUEST" : reason.trim();
-        log.warn("AUDIT_EVENT action=ANONYMIZE_USER actorId={} targetUserId={} role={} reason={}",
-                actorId, userId, user.getRole(), auditReason);
+        Map<String, Object> auditMeta = new LinkedHashMap<>();
+        auditMeta.put("reason", auditReason);
+        auditMeta.put("revokedRefreshTokens", revokedTokens);
+        auditMeta.put("revokedConsents", revokedConsents);
+        auditMeta.put("deletedAddresses", deletedAddresses);
+        auditMeta.put("cancelledFutureShifts", cancelledFutureShifts);
+        auditMeta.put("purgedSelfies", purgedSelfies);
+        String actorRole = actorId.equals(userId) ? Role.CUSTOMER.name() : Role.ADMIN.name();
+        auditLogService.record(
+                actorId, actorRole, "ANONYMIZE_USER", user.getRole().name(), userId.toString(), auditMeta);
 
         return new AnonymizeResultResponse(
                 userId,

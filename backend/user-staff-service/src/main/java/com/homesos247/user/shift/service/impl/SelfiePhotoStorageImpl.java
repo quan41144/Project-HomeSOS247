@@ -52,7 +52,13 @@ public class SelfiePhotoStorageImpl implements SelfiePhotoStorage {
             return false;
         }
         try {
-            return Files.deleteIfExists(target);
+            if (!Files.exists(target)) {
+                return true; // ảnh đã không còn trên đĩa -> storage đã sạch, an toàn để đánh dấu đã purge
+            }
+            Files.delete(target);
+            return true;
+        } catch (java.nio.file.NoSuchFileException ex) {
+            return true;
         } catch (IOException ex) {
             log.warn("Không xóa được ảnh Selfie quá hạn: {}", fileName, ex);
             return false;
