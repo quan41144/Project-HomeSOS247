@@ -1,13 +1,18 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/hooks/useAuth';
+import { MobileHeader } from '@/components/layout/MobileHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/PasswordInput';
+
+const FIELD_LABEL_CLASS = 'text-xs font-semibold text-slate-700';
+const FIELD_INPUT_CLASS = 'h-11 rounded-xl border-slate-300 text-base';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -18,8 +23,6 @@ export function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPw, setShowPw] = useState(false);
-  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -66,38 +69,36 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-slate-200/70">
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 shadow-sm">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-4 pt-[env(safe-area-inset-top)]">
-          <Link
-            to="/login"
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-900"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
-          <h1 className="text-base font-bold text-slate-900">Tạo tài khoản mới</h1>
-        </header>
+    <div className="min-h-[100dvh] bg-slate-100 sm:px-4 sm:py-6">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 shadow-sm sm:min-h-0 sm:rounded-[28px] sm:border sm:border-slate-200/80 sm:shadow-xl">
+        <MobileHeader backTo="/login" backLabel="Quay lại đăng nhập" title="Tạo tài khoản mới" />
 
         <main className="flex-1 px-4 pt-5 pb-8">
-          <h2 className="mb-3 text-[15px] font-bold text-slate-900">Thông tin khách hàng</h2>
+          <div className="mb-4">
+            <h2 className="text-base font-bold text-slate-900">Thông tin khách hàng</h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              Sau khi đăng ký, hệ thống gửi mã xác minh 6 chữ số tới email của bạn thay cho SMS OTP.
+            </p>
+          </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <div className="space-y-1.5">
-                <Label htmlFor="fullName" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="fullName" className={FIELD_LABEL_CLASS}>
                   Họ và tên <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="fullName"
                   placeholder="Trần Minh Khôi"
-                  className="h-[42px] rounded-[10px] border-slate-300 text-base"
+                  autoComplete="name"
+                  className={FIELD_INPUT_CLASS}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="reg-phone" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="reg-phone" className={FIELD_LABEL_CLASS}>
                   Số điện thoại <span className="text-red-500">*</span>
                 </Label>
                 <Input
@@ -105,76 +106,59 @@ export function RegisterPage() {
                   type="tel"
                   inputMode="numeric"
                   placeholder="0912345678"
-                  className="h-[42px] rounded-[10px] border-slate-300 text-base"
+                  autoComplete="tel"
+                  className={FIELD_INPUT_CLASS}
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="reg-email" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="reg-email" className={FIELD_LABEL_CLASS}>
                   Email <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="reg-email"
                   type="email"
                   placeholder="khoi.tran@example.com"
-                  className="h-[42px] rounded-[10px] border-slate-300 text-base"
+                  autoComplete="email"
+                  className={FIELD_INPUT_CLASS}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                />
+                <p className="text-xs text-slate-500">Dùng để nhận mã xác minh 6 chữ số.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="reg-pw" className={FIELD_LABEL_CLASS}>
+                  Mật khẩu <span className="text-red-500">*</span>
+                </Label>
+                <PasswordInput
+                  id="reg-pw"
+                  placeholder="Tối thiểu 8 ký tự"
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="reg-pw" className="text-xs font-semibold text-slate-700">
-                  Mật khẩu <span className="text-red-500">*</span>
-                </Label>
-                <div className="relative">
-                  <Input
-                    id="reg-pw"
-                    type={showPw ? 'text' : 'password'}
-                    placeholder="Tối thiểu 8 ký tự"
-                    className="h-[42px] rounded-[10px] border-slate-300 pr-10 text-base"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPw((v) => !v)}
-                    className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500"
-                  >
-                    {showPw ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="reg-cpw" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="reg-cpw" className={FIELD_LABEL_CLASS}>
                   Nhập lại mật khẩu <span className="text-red-500">*</span>
                 </Label>
-                <div className="relative">
-                  <Input
-                    id="reg-cpw"
-                    type={showConfirmPw ? 'text' : 'password'}
-                    placeholder="Nhập lại mật khẩu"
-                    className="h-[42px] rounded-[10px] border-slate-300 pr-10 text-base"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPw((v) => !v)}
-                    className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500"
-                  >
-                    {showConfirmPw ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  id="reg-cpw"
+                  placeholder="Nhập lại mật khẩu"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
               </div>
 
               <Button
                 type="submit"
                 disabled={submitting}
-                className="mt-2 h-12 w-full rounded-[10px] bg-blue-600 text-sm font-semibold hover:bg-blue-700"
+                className="mt-2 h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
               >
                 {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Đăng ký tài khoản
@@ -182,9 +166,10 @@ export function RegisterPage() {
             </form>
           </div>
 
-          <p className="mt-5 text-center text-[13px] font-semibold text-blue-600">
-            <Link to="/login" className="hover:underline">
-              Đã có tài khoản? Đăng nhập
+          <p className="mt-5 text-center text-sm text-slate-500">
+            Đã có tài khoản?{' '}
+            <Link to="/login" className="font-semibold text-blue-600 hover:underline">
+              Đăng nhập
             </Link>
           </p>
         </main>

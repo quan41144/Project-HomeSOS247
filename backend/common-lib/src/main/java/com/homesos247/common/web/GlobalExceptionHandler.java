@@ -42,6 +42,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(Exception ex) {
         ErrorCode code = ex instanceof MaxUploadSizeExceededException
                 ? ErrorCode.PAYLOAD_TOO_LARGE : ErrorCode.BAD_REQUEST;
+        if (ex instanceof MaxUploadSizeExceededException) {
+            log.warn("Upload vượt quá giới hạn: {}", ex.getMessage());
+        } else {
+            // Ghi lại nguyên nhân gốc để chẩn đoán các lỗi xử lý ảnh/IO trả về 400
+            log.warn("Yêu cầu không hợp lệ (400): {}", ex.getMessage(), ex);
+        }
         return ResponseEntity.badRequest().body(ApiResponse.error(code.code(), ex.getMessage() != null ? ex.getMessage() : code.defaultMessage()));
     }
 

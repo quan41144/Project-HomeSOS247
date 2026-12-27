@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Loader2 } from 'lucide-react';
+import { ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/hooks/useAuth';
 import { consentApi, CURRENT_POLICY_VERSION } from '@/services/consentApi';
 import type { ConsentRecord, ConsentType } from '@/services/consentApi';
+import { MobileHeader } from '@/components/layout/MobileHeader';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 
@@ -74,7 +75,21 @@ export function ConsentsPage() {
   };
 
   useEffect(() => {
-    fetchConsents();
+    let cancelled = false;
+    consentApi
+      .listMine(false)
+      .then((data) => {
+        if (!cancelled) setRecords(data);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Không tải được trạng thái quyền riêng tư');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const getActiveRecord = (type: ConsentType) =>
@@ -119,18 +134,16 @@ export function ConsentsPage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-4 pt-[env(safe-area-inset-top)]">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-900"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <h1 className="text-base font-bold text-slate-900">Quyền riêng tư</h1>
-      </header>
+      <MobileHeader title="Quyền riêng tư" onBack={() => navigate(-1)} />
 
-      <main className="flex-1 space-y-4 px-4 pt-5 pb-6">
+      <main className="flex-1 space-y-4 px-4 pt-4 pb-6">
+        <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-xs leading-relaxed text-slate-600">
+          Màn hình <span className="font-semibold text-slate-800">không chọn sẵn</span> ô đồng ý theo
+          Luật 91/2025/QH15. Bạn chủ động tích xác nhận trước khi đồng ý và có thể thu hồi bất cứ lúc
+          nào.{' '}
+          <span className="font-medium text-slate-500">Phiên bản chính sách: {CURRENT_POLICY_VERSION}</span>
+        </div>
+
         {loading ? (
           <div className="flex items-center justify-center py-12 text-sm text-slate-500">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -144,9 +157,11 @@ export function ConsentsPage() {
               const isBusy = busyType === item.type;
 
               return (
-                <div
+                <section
                   key={item.type}
-                  className="space-y-3.5 rounded-[14px] border border-slate-200 bg-white p-4"
+                  className={`space-y-3 rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+                    active ? 'border-green-200' : 'border-slate-200/80'
+                  }`}
                 >
                   <div className="flex items-start gap-3">
                     <Checkbox
@@ -156,28 +171,28 @@ export function ConsentsPage() {
                       onCheckedChange={(v) =>
                         setCheckedMap((prev) => ({ ...prev, [item.type]: v === true }))
                       }
-                      className="mt-0.5 h-5 w-5 rounded-[5px] border-slate-300"
+                      className="mt-0.5 h-5 w-5 rounded-md border-slate-300 data-checked:border-blue-600 data-checked:bg-blue-600"
                     />
-                    <div className="space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1.5">
                       <label
                         htmlFor={`consent-${item.type}`}
-                        className="block cursor-pointer text-[13.5px] font-bold text-slate-900"
+                        className="block text-sm font-semibold text-slate-900"
                       >
                         {item.title}
                       </label>
                       {active ? (
-                        <span className="inline-block rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[10px] font-semibold text-green-600">
+                        <span className="inline-flex rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
                           Đang hiệu lực
                         </span>
                       ) : (
-                        <span className="inline-block rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                        <span className="inline-flex rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                           Chưa đồng ý
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="space-y-0.5 text-xs leading-relaxed text-slate-500">
+                  <div className="space-y-1 pl-8 text-xs leading-relaxed text-slate-500">
                     {item.lines.map((line, i) => (
                       <p key={i}>{line}</p>
                     ))}
@@ -188,8 +203,8 @@ export function ConsentsPage() {
                       type="button"
                       variant="outline"
                       disabled={isBusy}
-                      onClick={() => handleRevoke(item.type)}
-                      className="h-[42px] w-full rounded-[10px] border-red-200 bg-red-50 text-[13px] font-semibold text-red-600 hover:bg-red-100 hover:text-red-700"
+                      onClick={() => void handleRevoke(item.type)}
+                      className="h-11 w-full rounded-xl border-red-200 bg-red-50 text-sm font-semibold text-red-600 hover:bg-red-100 hover:text-red-700"
                     >
                       {isBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                       Thu hồi quyền này
@@ -199,25 +214,24 @@ export function ConsentsPage() {
                       type="button"
                       variant="outline"
                       disabled={isBusy}
-                      onClick={() => handleAccept(item.type)}
-                      className="h-[42px] w-full rounded-[10px] border-blue-200 bg-blue-50 text-[13px] font-semibold text-blue-600 hover:bg-blue-100 hover:text-blue-700"
+                      onClick={() => void handleAccept(item.type)}
+                      className="h-11 w-full rounded-xl border-blue-200 bg-blue-50 text-sm font-semibold text-blue-700 hover:bg-blue-100 hover:text-blue-800"
                     >
                       {isBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                       Xác nhận đồng ý mục này
                     </Button>
                   )}
-                </div>
+                </section>
               );
             })}
 
-            <div className="pt-1 text-center">
-              <Link
-                to={historyPath}
-                className="text-xs font-semibold text-blue-600 hover:underline"
-              >
-                Xem lịch sử các phiên bản chính sách đã đồng ý →
-              </Link>
-            </div>
+            <Link
+              to={historyPath}
+              className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-50/40"
+            >
+              <span>Xem lịch sử đồng ý chính sách</span>
+              <ChevronRight className="h-4 w-4 text-slate-400" />
+            </Link>
           </>
         )}
       </main>

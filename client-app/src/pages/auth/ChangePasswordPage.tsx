@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
 import { authApi } from '@/services/authApi';
 import { tokenStorage } from '@/lib/tokenStorage';
-import { useAuth } from '@/contexts/AuthContext';
-import { getHomePathByRole } from '@/routes/ProtectedRoute';
+import { useAuth } from '@/hooks/useAuth';
+import { getHomePathByRole } from '@/lib/routes';
+import { MobileHeader } from '@/components/layout/MobileHeader';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/PasswordInput';
+
+const FIELD_LABEL_CLASS = 'text-xs font-semibold text-slate-700';
 
 export function ChangePasswordPage() {
   const { user, refreshMe } = useAuth();
@@ -19,9 +22,6 @@ export function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showCur, setShowCur] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-  const [showCfm, setShowCfm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -59,97 +59,65 @@ export function ChangePasswordPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-slate-200/70">
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 shadow-sm">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-4 pt-[env(safe-area-inset-top)]">
-          {!user?.mustChangePassword && (
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-900"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-          )}
-          <h1 className="text-base font-bold text-slate-900">Đổi mật khẩu</h1>
-        </header>
+    <div className="min-h-[100dvh] bg-slate-100 sm:px-4 sm:py-6">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-slate-50 shadow-sm sm:min-h-0 sm:rounded-[28px] sm:border sm:border-slate-200/80 sm:shadow-xl">
+        <MobileHeader
+          title="Đổi mật khẩu"
+          onBack={user?.mustChangePassword ? undefined : () => navigate(-1)}
+        />
 
-        <main className="flex-1 px-4 pt-6 pb-8">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <main className="flex-1 px-4 pt-5 pb-8">
+          {user?.mustChangePassword && (
+            <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              Tài khoản đang dùng mật khẩu tạm. Vui lòng đổi mật khẩu mới để tiếp tục sử dụng hệ thống.
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="curPw" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="curPw" className={FIELD_LABEL_CLASS}>
                   Mật khẩu hiện tại
                 </Label>
-                <div className="relative">
-                  <Input
-                    id="curPw"
-                    type={showCur ? 'text' : 'password'}
-                    placeholder="Nhập mật khẩu mặc định"
-                    className="h-[46px] rounded-[10px] border-slate-300 pr-10 text-base"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCur((v) => !v)}
-                    className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500"
-                  >
-                    {showCur ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  id="curPw"
+                  placeholder="Nhập mật khẩu hiện tại"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="newPw" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="newPw" className={FIELD_LABEL_CLASS}>
                   Mật khẩu mới
                 </Label>
-                <div className="relative">
-                  <Input
-                    id="newPw"
-                    type={showNew ? 'text' : 'password'}
-                    placeholder="Tối thiểu 8 ký tự, chữ hoa + số"
-                    className="h-[46px] rounded-[10px] border-slate-300 pr-10 text-base"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNew((v) => !v)}
-                    className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500"
-                  >
-                    {showNew ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  id="newPw"
+                  placeholder="Tối thiểu 8 ký tự, nên có chữ hoa + số"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="confirmPw" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="confirmPw" className={FIELD_LABEL_CLASS}>
                   Xác nhận mật khẩu mới
                 </Label>
-                <div className="relative">
-                  <Input
-                    id="confirmPw"
-                    type={showCfm ? 'text' : 'password'}
-                    placeholder="Nhập lại mật khẩu mới"
-                    className="h-[46px] rounded-[10px] border-slate-300 pr-10 text-base"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCfm((v) => !v)}
-                    className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500"
-                  >
-                    {showCfm ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  id="confirmPw"
+                  placeholder="Nhập lại mật khẩu mới"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
               </div>
 
               <Button
                 type="submit"
                 disabled={submitting}
-                className="mt-2 h-12 w-full rounded-[10px] bg-blue-600 text-sm font-semibold hover:bg-blue-700"
+                className="mt-2 h-11 w-full rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
               >
                 {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Cập nhật mật khẩu

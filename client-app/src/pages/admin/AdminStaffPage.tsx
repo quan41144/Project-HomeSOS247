@@ -17,6 +17,16 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
+const CCCD_STATUS_LABELS: Record<string, string> = {
+  PENDING: 'Chờ duyệt',
+  APPROVED: 'Đã duyệt',
+  REJECTED: 'Từ chối',
+  NOT_SUBMITTED: 'Chưa nộp CCCD',
+};
+
+const FILTER_SELECT_CLASS =
+  'h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
+
 function extractError(err: unknown, fallback: string) {
   if (axios.isAxiosError(err)) {
     return err.response?.data?.message || fallback;
@@ -53,21 +63,37 @@ export function AdminStaffPage() {
   const [lockReason, setLockReason] = useState('');
   const [lockSubmitting, setLockSubmitting] = useState(false);
 
-  const fetchStaff = async () => {
+  const refreshStaff = async () => {
     setLoading(true);
     try {
       const list = await adminApi.listStaff();
       setRows(list);
     } catch (err) {
       toast.error(extractError(err, 'Không tải được danh sách kỹ thuật viên'));
-      setRows([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchStaff();
+    let cancelled = false;
+    adminApi
+      .listStaff()
+      .then((list) => {
+        if (!cancelled) setRows(list);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(extractError(err, 'Không tải được danh sách kỹ thuật viên'));
+          setRows([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const filtered = useMemo(() => {
@@ -108,7 +134,7 @@ export function AdminStaffPage() {
       });
       setCreateOpen(false);
       setForm({ phoneNumber: '' });
-      await fetchStaff();
+      await refreshStaff();
     } catch (err) {
       toast.error(extractError(err, 'Tạo tài khoản kỹ thuật viên thất bại'));
     } finally {
@@ -128,7 +154,7 @@ export function AdminStaffPage() {
       toast.success(decision === 'APPROVED' ? 'Đã duyệt hồ sơ CCCD' : 'Đã từ chối hồ sơ CCCD');
       setReviewTarget(null);
       setRejectReason('');
-      await fetchStaff();
+      await refreshStaff();
     } catch (err) {
       toast.error(extractError(err, 'Cập nhật trạng thái CCCD thất bại'));
     } finally {
@@ -154,7 +180,7 @@ export function AdminStaffPage() {
       }
       setLockTarget(null);
       setLockReason('');
-      await fetchStaff();
+      await refreshStaff();
     } catch (err) {
       toast.error(extractError(err, 'Thao tác khóa/mở khóa thất bại'));
     } finally {
@@ -165,17 +191,17 @@ export function AdminStaffPage() {
   return (
     <div className="space-y-5">
       {/* Tiêu đề + nút thêm thợ */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900">
-            Danh sách Kỹ thuật viên &amp; Duyệt CCCD
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">Quản lý hồ sơ nhân sự và trạng thái hoạt động</p>
+          <h2 className="text-xl font-bold text-slate-900">Danh sách Kỹ thuật viên</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Quản lý hồ sơ nhân sự, duyệt CCCD và trạng thái hoạt động
+          </p>
         </div>
         <Button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="h-10 rounded-lg bg-blue-600 px-4 text-xs font-semibold hover:bg-blue-700"
+          className="h-10 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
         >
           <Plus className="mr-1.5 h-4 w-4" />
           Thêm kỹ thuật viên
@@ -183,41 +209,43 @@ export function AdminStaffPage() {
       </div>
 
       {/* 4 thẻ KPI */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <p className="text-xs font-medium text-slate-500">Tổng kỹ thuật viên</p>
-          <p className="mt-1.5 text-2xl font-extrabold text-slate-900">{kpi.total}</p>
+          <p className="mt-1.5 text-2xl font-bold text-slate-900">{kpi.total}</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Chờ duyệt CCCD</p>
-          <p className="mt-1.5 text-2xl font-extrabold text-orange-500">{kpi.pendingCccd}</p>
+        <div className="rounded-2xl border border-orange-200/80 bg-orange-50/60 p-4">
+          <p className="text-xs font-medium text-slate-600">Chờ duyệt CCCD</p>
+          <p className="mt-1.5 text-2xl font-bold text-orange-600">{kpi.pendingCccd}</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Đang hoạt động</p>
-          <p className="mt-1.5 text-2xl font-extrabold text-green-600">{kpi.active}</p>
+        <div className="rounded-2xl border border-green-200/80 bg-green-50/60 p-4">
+          <p className="text-xs font-medium text-slate-600">Đang hoạt động</p>
+          <p className="mt-1.5 text-2xl font-bold text-green-700">{kpi.active}</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Tài khoản tạm khóa</p>
-          <p className="mt-1.5 text-2xl font-extrabold text-red-600">{kpi.locked}</p>
+        <div className="rounded-2xl border border-red-200/80 bg-red-50/60 p-4">
+          <p className="text-xs font-medium text-slate-600">Tài khoản tạm khóa</p>
+          <p className="mt-1.5 text-2xl font-bold text-red-600">{kpi.locked}</p>
         </div>
       </div>
 
       {/* Thanh tìm kiếm & bộ lọc */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-        <div className="relative min-w-[260px] max-w-sm flex-1">
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative min-w-0 flex-1 sm:basis-64">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
             placeholder="Tìm theo mã thợ, họ tên hoặc SĐT..."
-            className="h-9 pl-9 text-xs"
+            className="h-10 rounded-xl border-slate-200 pl-9 text-sm"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
+            aria-label="Tìm kiếm kỹ thuật viên"
           />
         </div>
 
         <select
           value={cccdFilter}
           onChange={(e) => setCccdFilter(e.target.value)}
-          className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
+          aria-label="Lọc theo trạng thái CCCD"
+          className={FILTER_SELECT_CLASS}
         >
           <option value="ALL">Trạng thái CCCD: Tất cả</option>
           <option value="PENDING">Chờ duyệt</option>
@@ -228,7 +256,8 @@ export function AdminStaffPage() {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
+          aria-label="Lọc theo trạng thái làm việc"
+          className={FILTER_SELECT_CLASS}
         >
           <option value="ALL">Làm việc: Tất cả</option>
           <option value="ACTIVE">Đang hoạt động</option>
@@ -238,9 +267,9 @@ export function AdminStaffPage() {
       </div>
 
       {/* Bảng nhân sự */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+      <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <table className="w-full min-w-[860px] text-left text-sm">
+          <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs font-semibold text-slate-500">
             <tr>
               <th className="px-4 py-3">Mã thợ</th>
               <th className="px-4 py-3">Họ tên &amp; SĐT</th>
@@ -254,14 +283,14 @@ export function AdminStaffPage() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-slate-500">
+                <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
                   <Loader2 className="mr-2 inline h-4 w-4 animate-spin" />
                   Đang tải danh sách kỹ thuật viên...
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-slate-500">
+                <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
                   Không có kỹ thuật viên nào phù hợp.
                 </td>
               </tr>
@@ -273,48 +302,50 @@ export function AdminStaffPage() {
                 const isTerminated = s.accountStatus === 'TERMINATED';
 
                 return (
-                  <tr key={s.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3.5 font-bold text-blue-600">{s.staffCode}</td>
+                  <tr key={s.id} className="transition-colors hover:bg-slate-50/70">
+                    <td className="px-4 py-3.5 font-semibold text-blue-700">{s.staffCode}</td>
                     <td className="px-4 py-3.5">
-                      <p className="font-bold text-slate-900">
-                        {s.fullName || <span className="font-medium italic text-slate-400">Chưa khai hồ sơ</span>}
+                      <p className="font-semibold text-slate-900">
+                        {s.fullName || (
+                          <span className="font-medium text-slate-400 italic">Chưa khai hồ sơ</span>
+                        )}
                       </p>
-                      <p className="text-[11px] text-slate-500">{s.phoneNumber}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">{s.phoneNumber}</p>
                     </td>
-                    <td className="px-4 py-3.5 font-semibold text-slate-600">{s.level}</td>
-                    <td className="px-4 py-3.5 font-mono tracking-widest text-slate-700">
+                    <td className="px-4 py-3.5 font-medium text-slate-600">{s.level}</td>
+                    <td className="px-4 py-3.5 font-mono tracking-wider text-slate-700">
                       {s.maskedCccd || '—'}
                     </td>
                     <td className="px-4 py-3.5">
                       {!s.cccdSubmitted ? (
-                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
                           Chưa nộp CCCD
                         </span>
                       ) : isApproved ? (
-                        <span className="rounded-full bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-600">
+                        <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700">
                           Đã duyệt
                         </span>
                       ) : isRejected ? (
-                        <span className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600">
+                        <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600">
                           Từ chối
                         </span>
                       ) : (
-                        <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-600">
+                        <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
                           Chờ duyệt
                         </span>
                       )}
                     </td>
                     <td className="px-4 py-3.5">
                       {isActive ? (
-                        <span className="rounded-full bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-600">
+                        <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700">
                           Hoạt động
                         </span>
                       ) : isTerminated ? (
-                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
                           Nghỉ việc
                         </span>
                       ) : (
-                        <span className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600">
+                        <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600">
                           Tạm khóa
                         </span>
                       )}
@@ -328,10 +359,10 @@ export function AdminStaffPage() {
                             setReviewTarget(s);
                             setRejectReason('');
                           }}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                          className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
                             s.cccdSubmitted
-                              ? 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100'
-                              : 'border-slate-200 bg-slate-100 text-slate-400'
+                              ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                              : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
                           }`}
                         >
                           {!s.cccdSubmitted ? 'Chờ nộp CCCD' : isApproved ? 'Hồ sơ' : 'Duyệt CCCD'}
@@ -343,10 +374,10 @@ export function AdminStaffPage() {
                               setLockTarget(s);
                               setLockReason('');
                             }}
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                            className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
                               isActive
                                 ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-                                : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                             }`}
                           >
                             {isActive ? 'Khóa' : 'Mở khóa'}
@@ -364,7 +395,7 @@ export function AdminStaffPage() {
 
       {/* Modal 1: Thêm kỹ thuật viên */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Tạo tài khoản kỹ thuật viên</DialogTitle>
             <DialogDescription>
@@ -373,23 +404,36 @@ export function AdminStaffPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateStaff} className="space-y-3">
-            <div className="space-y-1">
-              <Label htmlFor="staff-phone">Số điện thoại thợ *</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="staff-phone" className="text-xs font-semibold text-slate-700">
+                Số điện thoại thợ *
+              </Label>
               <Input
                 id="staff-phone"
                 value={form.phoneNumber}
                 onChange={(e) => setForm({ phoneNumber: e.target.value })}
                 placeholder="0912345678"
+                className="h-10 rounded-xl border-slate-300 text-sm"
               />
             </div>
-            <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] text-blue-800">
-              Mật khẩu tạm sinh ngẫu nhiên (12 ký tự) và chỉ hiển thị duy nhất 1 lần · Mã thợ được sinh tự động (KTV-xxxxxx).
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs leading-relaxed text-blue-800">
+              Mật khẩu tạm sinh ngẫu nhiên (12 ký tự) và chỉ hiển thị duy nhất 1 lần · Mã thợ được
+              sinh tự động (KTV-xxxxxx).
             </div>
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+            <DialogFooter className="mt-1 pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreateOpen(false)}
+                className="h-10 rounded-xl border-slate-300 text-sm font-semibold text-slate-700"
+              >
                 Hủy
               </Button>
-              <Button type="submit" disabled={creating} className="bg-blue-600 hover:bg-blue-700">
+              <Button
+                type="submit"
+                disabled={creating}
+                className="h-10 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
+              >
                 {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Tạo tài khoản
               </Button>
@@ -400,35 +444,46 @@ export function AdminStaffPage() {
 
       {/* Modal 2: Duyệt hồ sơ CCCD */}
       <Dialog open={!!reviewTarget} onOpenChange={(open) => !open && setReviewTarget(null)}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Hồ sơ CCCD · {reviewTarget?.staffCode}</DialogTitle>
             <DialogDescription>
               {reviewTarget?.fullName || 'Chưa khai hồ sơ'} — {reviewTarget?.phoneNumber}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="space-y-3 text-sm">
+            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
               <p>
                 <span className="text-slate-500">Hồ sơ cá nhân:</span>{' '}
-                <strong>{reviewTarget?.profileCompleted ? 'Đã khai' : 'Chưa hoàn thiện'}</strong>
+                <strong className="font-semibold text-slate-800">
+                  {reviewTarget?.profileCompleted ? 'Đã khai' : 'Chưa hoàn thiện'}
+                </strong>
               </p>
-              <p className="mt-1">
+              <p>
                 <span className="text-slate-500">Số CCCD:</span>{' '}
-                <strong className="font-mono">{reviewTarget?.maskedCccd || 'Chưa nộp CCCD'}</strong>
+                <strong className="font-mono tracking-wider text-slate-800">
+                  {reviewTarget?.maskedCccd || 'Chưa nộp CCCD'}
+                </strong>
               </p>
-              <p className="mt-1">
+              <p>
                 <span className="text-slate-500">Trạng thái hiện tại:</span>{' '}
-                <strong>{reviewTarget?.cccdStatus}</strong>
+                <strong className="font-semibold text-slate-800">
+                  {reviewTarget
+                    ? CCCD_STATUS_LABELS[reviewTarget.cccdStatus] || reviewTarget.cccdStatus
+                    : '—'}
+                </strong>
               </p>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="reject-reason">Lý do từ chối (chỉ cần nhập khi từ chối)</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="reject-reason" className="text-xs font-semibold text-slate-700">
+                Lý do từ chối (chỉ cần nhập khi từ chối)
+              </Label>
               <Input
                 id="reject-reason"
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="Ảnh mờ, thiếu mặt sau..."
+                className="h-10 rounded-xl border-slate-300 text-sm"
               />
             </div>
           </div>
@@ -437,8 +492,8 @@ export function AdminStaffPage() {
               type="button"
               variant="outline"
               disabled={reviewing || !reviewTarget?.cccdSubmitted}
-              onClick={() => handleReviewCccd('REJECTED')}
-              className="border-red-200 text-red-600 hover:bg-red-50"
+              onClick={() => void handleReviewCccd('REJECTED')}
+              className="h-10 rounded-xl border-red-200 text-sm font-semibold text-red-600 hover:bg-red-50"
             >
               <XCircle className="mr-1.5 h-4 w-4" />
               Từ chối
@@ -446,8 +501,8 @@ export function AdminStaffPage() {
             <Button
               type="button"
               disabled={reviewing || !reviewTarget?.cccdSubmitted}
-              onClick={() => handleReviewCccd('APPROVED')}
-              className="bg-green-600 hover:bg-green-700"
+              onClick={() => void handleReviewCccd('APPROVED')}
+              className="h-10 rounded-xl bg-green-600 text-sm font-semibold text-white hover:bg-green-700"
             >
               {reviewing ? (
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -462,7 +517,7 @@ export function AdminStaffPage() {
 
       {/* Modal 3: Khóa / Mở khóa tài khoản */}
       <Dialog open={!!lockTarget} onOpenChange={(open) => !open && setLockTarget(null)}>
-        <DialogContent className="max-w-sm rounded-2xl">
+        <DialogContent className="max-w-[400px]">
           <DialogHeader>
             <DialogTitle>
               {lockTarget?.accountStatus === 'ACTIVE'
@@ -476,29 +531,37 @@ export function AdminStaffPage() {
             </DialogDescription>
           </DialogHeader>
           {lockTarget?.accountStatus === 'ACTIVE' && (
-            <div className="space-y-1">
-              <Label htmlFor="lock-reason">Lý do khóa *</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="lock-reason" className="text-xs font-semibold text-slate-700">
+                Lý do khóa *
+              </Label>
               <Input
                 id="lock-reason"
                 value={lockReason}
                 onChange={(e) => setLockReason(e.target.value)}
                 placeholder="Vi phạm quy định trực ca..."
+                className="h-10 rounded-xl border-slate-300 text-sm"
               />
             </div>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setLockTarget(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLockTarget(null)}
+              className="h-10 rounded-xl border-slate-300 text-sm font-semibold text-slate-700"
+            >
               Hủy
             </Button>
             <Button
               type="button"
               disabled={lockSubmitting}
-              onClick={handleToggleLock}
-              className={
+              onClick={() => void handleToggleLock()}
+              className={`h-10 rounded-xl text-sm font-semibold text-white ${
                 lockTarget?.accountStatus === 'ACTIVE'
                   ? 'bg-red-600 hover:bg-red-700'
                   : 'bg-blue-600 hover:bg-blue-700'
-              }
+              }`}
             >
               {lockSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Xác nhận
@@ -506,9 +569,10 @@ export function AdminStaffPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
       {/* Modal 4: Thông tin tài khoản vừa tạo (mật khẩu tạm chỉ hiển thị 1 lần) */}
       <Dialog open={!!createdStaff} onOpenChange={(open) => !open && setCreatedStaff(null)}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Đã tạo tài khoản kỹ thuật viên</DialogTitle>
             <DialogDescription>
@@ -517,16 +581,18 @@ export function AdminStaffPage() {
             </DialogDescription>
           </DialogHeader>
           {createdStaff && (
-            <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+            <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
               <p>
-                Mã thợ: <strong>{createdStaff.staffCode}</strong>
+                Mã thợ: <strong className="font-semibold">{createdStaff.staffCode}</strong>
               </p>
               <p>
-                Số điện thoại: <strong>{createdStaff.phone}</strong>
+                Số điện thoại: <strong className="font-semibold">{createdStaff.phone}</strong>
               </p>
               <p>
                 Mật khẩu tạm:{' '}
-                <strong className="font-mono text-sm tracking-wide">{createdStaff.initialPassword}</strong>
+                <strong className="font-mono text-sm tracking-wide">
+                  {createdStaff.initialPassword}
+                </strong>
               </p>
             </div>
           )}
@@ -534,6 +600,7 @@ export function AdminStaffPage() {
             <Button
               type="button"
               variant="outline"
+              className="h-10 rounded-xl border-slate-300 text-sm font-semibold text-slate-700"
               onClick={async () => {
                 if (!createdStaff) return;
                 try {
@@ -550,7 +617,7 @@ export function AdminStaffPage() {
             </Button>
             <Button
               type="button"
-              className="bg-blue-600 hover:bg-blue-700"
+              className="h-10 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
               onClick={() => setCreatedStaff(null)}
             >
               Đã lưu mật khẩu

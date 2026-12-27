@@ -63,7 +63,7 @@ jobs:
         run: python -m pytest -q
 
   client-app-build:
-    name: Frontend client-app (Mobile & Admin Build)
+    name: Frontend client-app (Lint, Test, Mobile & Admin Build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -72,15 +72,21 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: client-app/package-lock.json
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lint (Oxlint)
+        run: npm run lint
+
+      - name: Run unit tests (Vitest)
+        run: npm run test
 
       - name: Build Mobile target
         env:
@@ -93,6 +99,9 @@ jobs:
           VITE_APP_TARGET: admin
           VITE_API_BASE_URL: ""
         run: npm run build:admin
+
+      - name: Verify separate build outputs
+        run: test -f dist/mobile/index.html && test -f dist/admin/index.html
 
   infra-4db:
     name: Infra (Compose 4 DB Health + Isolation)

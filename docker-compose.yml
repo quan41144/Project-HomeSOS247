@@ -47,13 +47,14 @@ services:
       dockerfile: user-staff-service/Dockerfile
     container_name: homesos-user-staff
     restart: unless-stopped
-    mem_limit: 448m
-    memswap_limit: 512m
+    mem_limit: 576m
+    memswap_limit: 640m
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
+      # ImageSanitizer (ImageIO/AWT) cần thêm Metaspace; 112m từng gây OutOfMemoryError khi upload ảnh CCCD
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
       SERVER_PORT: 8081
       DB_HOST: postgres
       DB_PORT: 5432
@@ -80,6 +81,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-no-reply@homesos247.vn}
       MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-true}
       MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-true}
+      MAIL_HEALTH_ENABLED: ${MAIL_HEALTH_ENABLED:-false}
     ports:
       - "127.0.0.1:8081:8081"
     volumes:
@@ -106,7 +108,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
       SERVER_PORT: 8082
       DB_HOST: postgres
       DB_PORT: 5432
@@ -138,7 +140,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xmx224m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC}
       SERVER_PORT: 8083
       DB_HOST: postgres
       DB_PORT: 5432
