@@ -322,6 +322,7 @@ Kế hoạch **8 Sprint (40 ngày làm việc — 29 task: `21 MUST / 63đ [75,9
 | Danh sách 29 Task (8 Sprint Solo) | `docs/Danh_sach_task.xlsx` |
 | Kế hoạch nâng cấp bảo mật & xác minh email | `docs/ke_hoach_nang_cap_security_config.md` |
 | Báo cáo tiến độ Task 5 (Ngày 7–8) | `docs/bao_cao_tien_do_ngay7_8.md` |
+| Rà soát & đề xuất Task Ngày 9 (client-app) | `docs/bao_cao_ra_soat_ngay9_client_app.md` |
 | Architecture Decision Records | `docs/adr/` |
 | Hợp đồng dùng chung & Hạ tầng | `contracts/`, `infra/` |
 
