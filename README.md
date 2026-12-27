@@ -234,15 +234,15 @@ location /uploads/ {
 | Thành phần / Container | `mem_limit` | `memswap_limit` | Cấu hình tối ưu bộ nhớ |
 |---|---|---|---|
 | `homesos-postgres` (`pgvector:pg17` — 4 DB) | `384 MB` | `512 MB` | `shared_buffers=96MB`, `effective_cache_size=192MB`, `work_mem=4MB`, `max_connections=60` |
-| `homesos-user-staff` (`user-staff-service`) | `448 MB` | `512 MB` | `-Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC` + HikariCP `5` |
+| `homesos-user-staff` (`user-staff-service`) | `576 MB` | `640 MB` | `-Xmx224m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC` (ImageIO/AWT cần thêm Metaspace khi xử lý ảnh CCCD) + HikariCP `5` |
 | `homesos-commerce` (`commerce-service`) | `448 MB` | `512 MB` | Cùng cờ JVM + HikariCP `5` |
 | `homesos-payment` (`payment-service`) | `448 MB` | `512 MB` | Cùng cờ JVM + HikariCP `5` |
 | `homesos-gateway` (`api-gateway`) | `256 MB` | `384 MB` | WebFlux non-blocking (`-Xmx96m -XX:MaxMetaspaceSize=80m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m -Xss256k -XX:+UseSerialGC`) |
 | `homesos-ai` (`ai-assistant-service`) | `320 MB` | `384 MB` | 1 Uvicorn worker (`--workers 1`), không ONNX |
 | `homesos-nginx` (Reverse Proxy 80/443) | `64 MB` | `96 MB` | `nginx:1.27-alpine`, serve static `client-app/dist/admin` |
-| **Tổng giới hạn toàn hệ thống (7 container)** | **2.368 MB (~2,31 GB)** | **—** | Đạt chuẩn `< 2,5 GB / 4 GB` (dư ~1,69 GB cho OS Linux, Docker Daemon & buffer) |
+| **Tổng giới hạn toàn hệ thống (7 container)** | **2.496 MB (~2,44 GB)** | **—** | Đạt chuẩn `< 2,5 GB / 4 GB` (dư ~1,56 GB cho OS Linux, Docker Daemon & buffer) |
 
-> Base compose hiện đã bật đủ 6 container (`postgres`, `user-staff`, `commerce`, `payment`, `gateway`, `ai`) = **2.304 MB**; bật thêm production overlay `homesos-nginx` = **2.368 MB**. Production overlay reset toàn bộ port nội bộ, chỉ Nginx mở `80/443`.
+> Base compose hiện đã bật đủ 6 container (`postgres`, `user-staff`, `commerce`, `payment`, `gateway`, `ai`) = **2.432 MB**; bật thêm production overlay `homesos-nginx` = **2.496 MB**. Production overlay reset toàn bộ port nội bộ, chỉ Nginx mở `80/443`.
 
 ## 8. Quy ước phát triển
 
