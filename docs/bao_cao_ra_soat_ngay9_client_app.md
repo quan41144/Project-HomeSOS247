@@ -2,7 +2,7 @@
 
 - **Ngày rà soát & cập nhật:** 27/12/2026
 - **Task:** `[FE] Khung client-app (React + shadcn/ui + Capacitor) và UI Auth, Consent, Sổ địa chỉ` — MUST, 2 điểm, Ngày 9
-- **Nhánh:** `feat/infra-p0` (tiếp sau `4ae980d` và `0467b40`; commit cập nhật: `f6b0922`)
+- **Nhánh:** `feat/infra-p0` (tiếp sau `4ae980d` và `0467b40`; commit client-app: `39db961`; hotfix khi chạy cụm local: `2cca896`)
 - **Yêu cầu nộp:** Link — ứng dụng mở qua HTTPS staging chạy trọn luồng đăng ký, consent và sổ địa chỉ
 
 ---
@@ -13,8 +13,8 @@
 |---|---|---|
 | Yêu cầu code/khung chức năng (11 mục) | ~85% | **Đạt 100% phần code** — đủ cả 11 mục (Capacitor Android đã dựng project native) |
 | Lint / Test / Build tách cổng | Lint hỏng, 0 test, 1 thư mục `dist` | **Lint 0 lỗi (2 cảnh báo shadcn), 17 test pass, `dist/mobile` + `dist/admin` tách biệt** |
-| Nghiệm thu đầu ra staging HTTPS / APK thật | Chưa đạt | **Chưa nghiệm thu runtime** — bị chặn bởi môi trường (không có Android SDK/JDK21, Docker daemon tắt, chưa có staging/SMTP thật) |
-| Tổng ước lượng Task Ngày 9 | ~75% | **~90%** (phần code/config đã xong; còn chạy E2E staging HTTPS + build/cài APK thật) |
+| Nghiệm thu đầu ra staging HTTPS / APK thật | Chưa đạt | **Chưa đạt trọn gói** — cụm backend Docker local đã chạy 6/6 container healthy + Vite dev :5173/:5174 hoạt động; còn thiếu xác minh Gmail SMTP thật, staging HTTPS thật và build/cài APK |
+| Tổng ước lượng Task Ngày 9 | ~75% | **~90%** (phần code/config đã xong; runtime local sẵn sàng; còn chạy E2E SMTP/staging HTTPS + build/cài APK thật) |
 
 **Đã kiểm chứng trong môi trường local (27/12/2026):**
 - `npm run typecheck` (`tsc -b`) → exit 0.
@@ -23,6 +23,9 @@
 - `npm run build:staging` → `build:mobile` ra `dist/mobile/`, `build:admin` ra `dist/admin/` (không ghi đè nhau; cả hai exit 0).
 - `npx cap sync android` → thành công (copy web assets từ `dist/mobile`, cập nhật plugin `@capacitor/preferences@9.0.3`).
 - Bundle `dist/mobile` có `VITE_API_BASE_URL=https://staging.homesos247.vn`; `.env.mobile.example`/`.env.admin.example` không bị `.gitignore` bỏ qua.
+- Cụm backend Docker local (WSL): **6/6 container healthy** (`homesos-postgres`, `homesos-user-staff`, `homesos-commerce`, `homesos-payment`, `homesos-ai`, `homesos-api-gateway`), `http://localhost:8080/actuator/health` trả `UP`; `dev:mobile` (`http://localhost:5173`) và `dev:admin` (`http://localhost:5174`) trả HTTP 200, proxy `/api/v1/auth/me` trả 401 đúng kỳ vọng.
+- Sửa blocker local (`2cca896`): `MailHealthIndicator` của Spring Boot fail khi `EMAIL_PROVIDER=log` (`MAIL_HOST` trống) → đặt `management.health.mail.enabled=${MAIL_HEALTH_ENABLED:false}` trong `application.yml`, `docker-compose.yml`, `.env.example`.
+- **Chưa kiểm chứng**: gửi/nhận email xác minh thật qua Gmail SMTP (cần App Password), bấm trọn luồng UI với biên bản/ảnh chụp, build/cài APK, deploy staging HTTPS thật.
 
 
 ---
@@ -41,7 +44,7 @@
 | 8 | Consent riêng, chưa tick sẵn | **Đạt** | `ConsentsPage` giữ `checkedMap` rỗng ban đầu, chỉ bật khi người dùng tích; hiển thị `CURRENT_POLICY_VERSION`, trạng thái hiệu lực, thu hồi; `ConsentHistoryPage` hiển thị thêm `policyVersion`. |
 | 9 | Sổ đa địa chỉ Phường/Xã Hà Nội (nhãn quận cũ phụ) | **Đạt** | Thêm `lib/addressFormat.ts` (`formatOldDistrict`, `formatWardSubtitle`, `getOldDistrictName`) sửa lỗi lặp `(cũ) cũ`; bottom sheet chuyển sang `Dialog` accessible (Escape, focus, scroll trong sheet, Hủy/lưu dính đáy); `window.confirm` thay bằng Dialog xác nhận xóa; tìm phường có debounce + chống race (`cancelled`), đổi text tự bỏ chọn phường cũ, thẻ tóm tắt phường đã chọn + nút "Đổi". |
 | 10 | Nén/resize ảnh cạnh dài ≤ 1600 px phía client | **Đạt** | `calculateTargetDimensions` thuần (có test), kiểm tra dung lượng gốc ≤ 20 MB, vẽ nền trắng + `imageSmoothingQuality high`, xuất JPEG 0.82; thu hồi `previewUrl` khi đổi ảnh/rời trang ở `AccountPage` và `StaffProfileSetupPage`; ẩn khu vực upload avatar với `CUSTOMER`. |
-| 11 | Đầu ra: HTTPS staging chạy trọn luồng đăng ký, consent, sổ địa chỉ | **Chưa nghiệm thu runtime** | Code/config đã sẵn sàng; chưa chạy được E2E vì không có Docker daemon/staging/SMTP thật tại môi trường này. |
+| 11 | Đầu ra: HTTPS staging chạy trọn luồng đăng ký, consent, sổ địa chỉ | **Chưa nghiệm thu đầy đủ** | Đã dựng được cụm Docker local 6/6 healthy + Vite dev :5173/:5174 và proxy API hoạt động; chưa chạy trọn luồng với xác minh Gmail SMTP thật, chưa deploy/e2e trên `https://staging.homesos247.vn`, chưa có biên bản/ảnh chụp E2E. |
 
 ---
 
@@ -80,7 +83,7 @@
 | # | Hạng mục | Trạng thái | Ghi chú & đề xuất |
 |---|---|---|---|
 | 1 | Build APK (`assembleDebug`) + cài thiết bị thật | **Chưa chạy được** | Máy hiện tại không có `ANDROID_HOME`/`ANDROID_SDK_ROOT`, không có `adb`, Java mặc định 17 (Capacitor 9/variables.gradle dùng `compileSdk 37`, cần JDK 21 + Android SDK). Khi có SDK: `Copy-Item .env.mobile.example .env.mobile; npm run cap:sync; cd android; ./gradlew assembleDebug`. |
-| 2 | E2E staging HTTPS (đăng ký → mã email → đăng nhập → consent → sổ địa chỉ) | **Chưa chạy được** | Docker Desktop daemon đang tắt (`npipe:////./pipe/dockerDesktopLinuxEngine`); chưa có staging HTTPS/SMTP thật. Cần bật Docker/hạ tầng, đặt `EMAIL_PROVIDER=smtp` (không dùng `log` ở staging), thêm `https://staging.homesos247.vn` vào `CORS_ALLOWED_ORIGINS`, deploy `dist/admin` rồi chạy checklist mục 6. |
+| 2 | E2E staging HTTPS (đăng ký → mã email → đăng nhập → consent → sổ địa chỉ) | **Chưa nghiệm thu đầy đủ** | Cụm Docker local đã chạy 6/6 healthy; cần đặt `EMAIL_PROVIDER=smtp` + Gmail App Password (hoặc SMTP provider thật) để nhận mã xác minh qua email, chạy checklist mục 6 và ghi ảnh chụp/biên bản. Khi deploy staging thêm `https://staging.homesos247.vn` vào `CORS_ALLOWED_ORIGINS`, deploy `dist/admin` và chạy HTTPS thật. |
 | 3 | Vận hành staging | **Bắt buộc khi deploy** | Build `npm run build:staging` (hoặc `npm run build:admin` rồi mount `./client-app/dist/admin`); không mount nhầm `dist/mobile` cho Web Admin. |
 | 4 | Tối ưu bundle | Khuyến nghị Phase 2 | Vite cảnh báo chunk JS ~595 kB (>500 kB) do gộp toàn bộ trang; có thể lazy-load route/Pharmacy/Admin để giảm bundle APK; không chặn nghiệm thu Ngày 9. |
 | 5 | Bảo mật token trên APK | Khuyến nghị Phase 2 | `@capacitor/preferences` lưu token dạng SharedPreferences/localStorage chưa mã hóa; production nên dùng Android Keystore/EncryptedSharedPreferences và HTTPS-only (đã cấu hình `cleartext=false`). |
