@@ -255,6 +255,44 @@ class AuthServiceRotationTest {
     }
 
     @Test
+    void logout_logoutAll_revokesAllActiveSessionsAndTokensWithUserLogoutAllReason() {
+        DeviceSession s1 = activeSession(UUID.randomUUID(), "device-1");
+        DeviceSession s2 = activeSession(UUID.randomUUID(), "device-2");
+        when(deviceSessionRepository.findActiveByUserId(activeUser.getId(), SessionStatus.ACTIVE))
+                .thenReturn(List.of(s1, s2));
+
+        authService.logout(activeUser.getId(), s1.getId(), new LogoutRequest(null, true));
+
+        assertThat(s1.getStatus()).isEqualTo(SessionStatus.LOGGED_OUT);
+        assertThat(s1.getRevokedReason()).isEqualTo(SessionConstants.USER_LOGOUT_ALL);
+        assertThat(s1.getRevokedAt()).isNotNull();
+        assertThat(s2.getStatus()).isEqualTo(SessionStatus.LOGGED_OUT);
+        assertThat(s2.getRevokedReason()).isEqualTo(SessionConstants.USER_LOGOUT_ALL);
+        assertThat(s2.getRevokedAt()).isNotNull();
+        verify(deviceSessionRepository).saveAll(List.of(s1, s2));
+        verify(deviceSessionRepository).flush();
+        verify(refreshTokenRepository).revokeAllActiveByUserId(
+                eq(activeUser.getId()), any(Instant.class), eq(SessionConstants.USER_LOGOUT_ALL));
+    }
+
+    @Test
+    void logout_withoutRefreshToken_fallsBackToCurrentSession() {
+        DeviceSession session = activeSession(UUID.randomUUID(), "device-1");
+        when(deviceSessionRepository.findByIdAndUserId(session.getId(), activeUser.getId()))
+                .thenReturn(Optional.of(session));
+
+        authService.logout(activeUser.getId(), session.getId(), new LogoutRequest("  ", false));
+
+        assertThat(session.getStatus()).isEqualTo(SessionStatus.LOGGED_OUT);
+        assertThat(session.getRevokedReason()).isEqualTo(SessionConstants.USER_LOGOUT);
+        assertThat(session.getRevokedAt()).isNotNull();
+        verify(refreshTokenRepository, never()).findByTokenHashWithUser(any());
+        verify(deviceSessionRepository).save(session);
+        verify(refreshTokenRepository).revokeAllActiveBySessionId(
+                eq(session.getId()), any(Instant.class), eq(SessionConstants.USER_LOGOUT));
+    }
+
+    @Test
     void logoutDevice_otherUsersSession_throws404AndKeepsActive() {
         UUID ownerId = UUID.randomUUID();
         UUID targetSessionId = UUID.randomUUID();

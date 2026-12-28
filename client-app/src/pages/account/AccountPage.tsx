@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   BadgeCheck,
+  CalendarDays,
   Camera,
   ChevronRight,
   History,
@@ -15,6 +16,8 @@ import axios from 'axios';
 import { useAuth } from '@/hooks/useAuth';
 import { getConsentsPathByRole } from '@/lib/routes';
 import { DeviceSessionsPanel } from '@/components/DeviceSessionsPanel';
+import { LogoutDialog } from '@/components/LogoutDialog';
+import type { LogoutIntent } from '@/components/LogoutDialog';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import { axiosClient } from '@/lib/axiosClient';
 import {
@@ -24,14 +27,6 @@ import {
 } from '@/lib/imageCompressor';
 import type { CompressedImageResult } from '@/lib/imageCompressor';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 
 export function AccountPage() {
   const { user, logout } = useAuth();
@@ -41,7 +36,7 @@ export function AccountPage() {
   const [compressed, setCompressed] = useState<CompressedImageResult | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [logoutIntent, setLogoutIntent] = useState<LogoutIntent | null>(null);
   const [logoutAction, setLogoutAction] = useState<'device' | 'all' | null>(null);
 
   const isStaff = user?.role === 'STAFF';
@@ -108,7 +103,7 @@ export function AccountPage() {
       navigate('/login', { replace: true });
     } finally {
       setLogoutAction(null);
-      setLogoutModalOpen(false);
+      setLogoutIntent(null);
     }
   };
 
@@ -256,51 +251,49 @@ export function AccountPage() {
               <span className="flex-1">Chính sách bảo mật &amp; Dữ liệu cá nhân</span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
             </Link>
+
+            {isStaff && (
+              <Link
+                to="/staff"
+                className="flex min-h-[52px] items-center gap-3 px-4 py-3 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                  <CalendarDays className="h-4 w-4" />
+                </span>
+                <span className="flex-1">Lịch ca &amp; thống kê tháng</span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </Link>
+            )}
           </nav>
         </div>
 
-        <div className="pt-8">
+        <div className="space-y-2.5 pt-8">
           <button
             type="button"
-            onClick={() => setLogoutModalOpen(true)}
+            onClick={() => setLogoutIntent('single')}
             className="h-11 w-full rounded-xl border border-red-200 bg-white text-sm font-semibold text-red-600 transition-colors hover:bg-red-50"
           >
             Đăng xuất khỏi thiết bị này
           </button>
+          <button
+            type="button"
+            onClick={() => setLogoutIntent('all')}
+            className="h-11 w-full rounded-xl border border-red-200 bg-red-50/70 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100"
+          >
+            Đăng xuất khỏi mọi thiết bị
+          </button>
         </div>
       </main>
 
-      <Dialog open={logoutModalOpen} onOpenChange={(open) => !logoutAction && setLogoutModalOpen(open)}>
-        <DialogContent className="max-w-[380px]">
-          <DialogHeader>
-            <DialogTitle>Đăng xuất tài khoản</DialogTitle>
-            <DialogDescription>
-              Bạn muốn đăng xuất riêng trên thiết bị này hay thu hồi toàn bộ phiên trên mọi thiết bị?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex-col gap-2 sm:flex-col sm:justify-stretch">
-            <Button
-              type="button"
-              disabled={logoutAction !== null}
-              onClick={() => void handleLogout(false)}
-              className="h-11 w-full rounded-xl bg-slate-900 text-sm font-semibold text-white hover:bg-slate-800"
-            >
-              {logoutAction === 'device' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Đăng xuất thiết bị này
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={logoutAction !== null}
-              onClick={() => void handleLogout(true)}
-              className="h-11 w-full rounded-xl border-red-200 bg-red-50 text-sm font-semibold text-red-600 hover:bg-red-100 hover:text-red-700"
-            >
-              {logoutAction === 'all' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Đăng xuất khỏi mọi thiết bị
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LogoutDialog
+        open={logoutIntent !== null}
+        intent={logoutIntent ?? 'choose'}
+        busyAction={logoutAction}
+        onOpenChange={(open) => {
+          if (!open && logoutAction === null) setLogoutIntent(null);
+        }}
+        onLogout={(allDevices) => void handleLogout(allDevices)}
+      />
     </div>
   );
 }

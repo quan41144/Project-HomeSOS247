@@ -95,6 +95,10 @@ public class ShiftServiceImpl implements ShiftService {
     public List<WorkShiftResponse> listMyShifts(UUID staffUserId, LocalDate fromDate, LocalDate toDate) {
         LocalDate from = (fromDate != null) ? fromDate : LocalDate.now(TimeSlotUtils.VN_ZONE);
         LocalDate to = (toDate != null) ? toDate : from.plusDays(7);
+        if (from.isAfter(to)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Khoảng ngày fromDate phải trước hoặc bằng toDate");
+        }
         return workShiftRepository
                 .findByStaffProfileUserIdAndShiftDateBetweenOrderByStartAtAsc(staffUserId, from, to)
                 .stream()

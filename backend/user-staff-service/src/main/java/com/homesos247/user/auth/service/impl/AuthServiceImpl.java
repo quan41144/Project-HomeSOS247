@@ -197,20 +197,22 @@ public class AuthServiceImpl implements AuthService {
                     SessionConstants.USER_LOGOUT_ALL, SessionConstants.USER_LOGOUT_ALL);
             return;
         }
-        String hash = jwtTokenProvider.hashRefreshToken(req.refreshToken());
-        Optional<RefreshToken> tokenOpt = refreshTokenRepository.findByTokenHashWithUser(hash);
-        if (tokenOpt.isPresent() && tokenOpt.get().getUser().getId().equals(currentUserId)) {
-            RefreshToken rt = tokenOpt.get();
-            if (!rt.isRevoked()) {
-                rt.setRevokedAt(now);
-                rt.setRevokedReason(SessionConstants.USER_LOGOUT);
-                refreshTokenRepository.save(rt);
+        if (!isBlank(req.refreshToken())) {
+            String hash = jwtTokenProvider.hashRefreshToken(req.refreshToken());
+            Optional<RefreshToken> tokenOpt = refreshTokenRepository.findByTokenHashWithUser(hash);
+            if (tokenOpt.isPresent() && tokenOpt.get().getUser().getId().equals(currentUserId)) {
+                RefreshToken rt = tokenOpt.get();
+                if (!rt.isRevoked()) {
+                    rt.setRevokedAt(now);
+                    rt.setRevokedReason(SessionConstants.USER_LOGOUT);
+                    refreshTokenRepository.save(rt);
+                }
+                if (rt.getSession() != null) {
+                    revokeSessionById(rt.getSession().getId(), currentUserId, now,
+                            SessionStatus.LOGGED_OUT, SessionConstants.USER_LOGOUT);
+                }
+                return;
             }
-            if (rt.getSession() != null) {
-                revokeSessionById(rt.getSession().getId(), currentUserId, now,
-                        SessionStatus.LOGGED_OUT, SessionConstants.USER_LOGOUT);
-            }
-            return;
         }
         if (currentSessionId != null) {
             revokeSessionById(currentSessionId, currentUserId, now,

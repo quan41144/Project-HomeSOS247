@@ -124,7 +124,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async (allDevices = false) => {
     try {
       const refreshToken = await tokenStorage.getRefreshToken();
-      await authApi.logout(refreshToken, allDevices);
+      // Logout mọi thiết bị vẫn gửi request để backend thu hồi theo session hiện tại,
+      // ngay cả khi local không còn refresh token.
+      if (refreshToken || allDevices) {
+        await authApi.logout(refreshToken, allDevices);
+      }
     } catch {
       // Bỏ qua lỗi mạng khi đăng xuất
     } finally {
