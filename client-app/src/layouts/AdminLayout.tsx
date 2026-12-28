@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, ShieldCheck, Smartphone, Users, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
+import { LogoutDialog } from '@/components/LogoutDialog';
 import type { MobileNavItem } from '@/layouts/MobileAppShell';
 
 const SIDEBAR_ITEMS: MobileNavItem[] = [
@@ -19,6 +21,8 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [logoutAction, setLogoutAction] = useState<'device' | 'all' | null>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -29,9 +33,16 @@ export function AdminLayout() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [menuOpen]);
 
-  const handleLogout = async () => {
-    await logout(false);
-    navigate('/login', { replace: true });
+  const handleLogout = async (allDevices: boolean) => {
+    setLogoutAction(allDevices ? 'all' : 'device');
+    try {
+      await logout(allDevices);
+      toast.success(allDevices ? 'Đã đăng xuất khỏi mọi thiết bị' : 'Đã đăng xuất');
+      navigate('/login', { replace: true });
+    } finally {
+      setLogoutAction(null);
+      setLogoutModalOpen(false);
+    }
   };
 
   const sidebarContent = (
@@ -145,7 +156,7 @@ export function AdminLayout() {
             </span>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => setLogoutModalOpen(true)}
               aria-label="Đăng xuất"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 sm:px-3"
             >
@@ -159,6 +170,16 @@ export function AdminLayout() {
           <Outlet />
         </main>
       </div>
+
+      <LogoutDialog
+        open={logoutModalOpen}
+        intent="choose"
+        busyAction={logoutAction}
+        onOpenChange={(open) => {
+          if (!open && logoutAction === null) setLogoutModalOpen(false);
+        }}
+        onLogout={(allDevices) => void handleLogout(allDevices)}
+      />
     </div>
   );
 }
