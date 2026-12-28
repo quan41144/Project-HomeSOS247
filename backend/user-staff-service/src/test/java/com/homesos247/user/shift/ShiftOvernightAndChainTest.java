@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.*;
 import java.util.List;
@@ -31,6 +33,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -112,6 +115,42 @@ class ShiftOvernightAndChainTest {
         assertThat(s2.getCheckin().getId()).isEqualTo(s1.getCheckin().getId());
         assertThat(s3.getStatus()).isEqualTo(ShiftStatus.SCHEDULED);
         assertThat(s3.getCheckin()).isNull();
+    }
+
+    @Test
+    void listMyShifts_returnsShiftsWithinRequestedRange() {
+        LocalDate from = LocalDate.of(2026, 12, 1);
+        LocalDate to = LocalDate.of(2026, 12, 31);
+        LocalDate d = LocalDate.of(2026, 12, 10);
+        var nightWin = TimeSlotUtils.toUtcWindow(d, ShiftSlot.NIGHT);
+        WorkShift night = WorkShift.builder().id(UUID.randomUUID()).staffProfile(staff)
+                .shiftDate(d).shiftSlot(ShiftSlot.NIGHT)
+                .startAt(nightWin.start()).endAt(nightWin.end()).status(ShiftStatus.COMPLETED).build();
+        when(workShiftRepository.findByStaffProfileUserIdAndShiftDateBetweenOrderByStartAtAsc(
+                staff.getUserId(), from, to)).thenReturn(List.of(night));
+
+        List<WorkShiftResponse> res = shiftService.listMyShifts(staff.getUserId(), from, to);
+
+        assertThat(res).hasSize(1);
+        assertThat(res.get(0).id()).isEqualTo(night.getId());
+        assertThat(res.get(0).shiftSlot()).isEqualTo(ShiftSlot.NIGHT);
+        assertThat(res.get(0).status()).isEqualTo(ShiftStatus.COMPLETED);
+        assertThat(res.get(0).startAt()).isEqualTo(nightWin.start());
+        assertThat(res.get(0).endAt()).isEqualTo(nightWin.end());
+        assertThat(res.get(0).checkinId()).isNull();
+    }
+
+    @Test
+    void listMyShifts_fromAfterTo_throwsBadRequest() {
+        LocalDate from = LocalDate.of(2026, 12, 31);
+        LocalDate to = LocalDate.of(2026, 12, 1);
+
+        assertThatThrownBy(() -> shiftService.listMyShifts(staff.getUserId(), from, to))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        verifyNoInteractions(workShiftRepository);
     }
 
     @Test

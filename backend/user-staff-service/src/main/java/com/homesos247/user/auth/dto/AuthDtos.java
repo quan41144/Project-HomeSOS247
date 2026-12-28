@@ -73,7 +73,7 @@ public final class AuthDtos {
         }
     }
 
-    public record LogoutRequest(@NotBlank String refreshToken, boolean logoutAll) {
+    public record LogoutRequest(String refreshToken, boolean logoutAll) {
         @Override
         public String toString() {
             return "LogoutRequest[refreshToken=***, logoutAll=" + logoutAll + "]";

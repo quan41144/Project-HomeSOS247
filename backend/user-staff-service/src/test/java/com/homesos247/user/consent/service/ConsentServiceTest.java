@@ -101,6 +101,75 @@ class ConsentServiceTest {
     }
 
     @Test
+    void listMyConsents_includesRevokedHistory() {
+        UUID userId = UUID.randomUUID();
+        Instant now = Instant.now();
+        UserConsent active = UserConsent.builder()
+                .id(UUID.randomUUID())
+                .consentType(ConsentType.SELFIE)
+                .policyVersion("v2026.01")
+                .acceptedAt(now.minusSeconds(10))
+                .build();
+        UserConsent revoked = UserConsent.builder()
+                .id(UUID.randomUUID())
+                .consentType(ConsentType.CCCD)
+                .policyVersion("v2.3-2026")
+                .acceptedAt(now.minusSeconds(100))
+                .revokedAt(now.minusSeconds(50))
+                .build();
+        when(consentRepository.findByUserIdOrderByAcceptedAtDesc(userId))
+                .thenReturn(List.of(active, revoked));
+
+        List<ConsentResponse> res = consentService.listMyConsents(userId, false);
+
+        assertEquals(2, res.size());
+        assertTrue(res.get(0).active());
+        assertFalse(res.get(1).active());
+        assertEquals("v2.3-2026", res.get(1).policyVersion());
+        assertNotNull(res.get(1).revokedAt());
+        verify(consentRepository, never()).findByUserIdAndRevokedAtIsNullOrderByAcceptedAtDesc(any());
+    }
+
+    @Test
+    void listMyConsents_activeOnlyUsesActiveQuery() {
+        UUID userId = UUID.randomUUID();
+        when(consentRepository.findByUserIdAndRevokedAtIsNullOrderByAcceptedAtDesc(userId))
+                .thenReturn(List.of());
+
+        assertTrue(consentService.listMyConsents(userId, true).isEmpty());
+        verify(consentRepository).findByUserIdAndRevokedAtIsNullOrderByAcceptedAtDesc(userId);
+    }
+
+    @Test
+    void revoke_marksActiveRecordsRevokedAndReturnsCount() {
+        UUID userId = UUID.randomUUID();
+        UserConsent active = UserConsent.builder()
+                .id(UUID.randomUUID())
+                .consentType(ConsentType.SELFIE)
+                .policyVersion("v2026.01")
+                .acceptedAt(Instant.now().minusSeconds(60))
+                .build();
+        when(consentRepository.findByUserIdAndConsentTypeAndRevokedAtIsNull(userId, ConsentType.SELFIE))
+                .thenReturn(List.of(active));
+
+        int count = consentService.revoke(userId, ConsentType.SELFIE);
+
+        assertEquals(1, count);
+        assertNotNull(active.getRevokedAt());
+        verify(consentRepository).saveAll(List.of(active));
+    }
+
+    @Test
+    void revoke_whenNoActiveConsent_returnsZeroWithoutSaving() {
+        UUID userId = UUID.randomUUID();
+        when(consentRepository.findByUserIdAndConsentTypeAndRevokedAtIsNull(userId, ConsentType.SELFIE))
+                .thenReturn(List.of());
+
+        assertEquals(0, consentService.revoke(userId, ConsentType.SELFIE));
+        verify(consentRepository, never()).saveAll(any());
+    }
+
+    @Test
     void requireActiveConsentThrows428WhenMissing() {
         UUID userId = UUID.randomUUID();
         when(consentRepository.existsByUserIdAndConsentTypeAndRevokedAtIsNull(userId, ConsentType.SELFIE))
