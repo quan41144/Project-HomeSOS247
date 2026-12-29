@@ -560,6 +560,46 @@ class JwtGatewayFilterTest {
         }
     }
 
+    @Test
+    void publicWebhookPostRoute_skipsJwtAndStripsSpoofedIdentityHeaders() {
+        SessionValidationClient mustNotBeCalled = (sid, uid) -> {
+            throw new AssertionError("Public webhook route must not validate device session");
+        };
+        JwtGatewayFilter filter = new JwtGatewayFilter(INTERNAL_TOKEN, JWT_SECRET, mustNotBeCalled);
+
+        MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/webhooks/sepay")
+                .header("X-User-Id", "spoofed-id")
+                .header("X-User-Role", "ADMIN")
+                .header("X-Internal-Token", "spoofed-token")
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+
+        StepVerifier.create(filter.filter(exchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        })).verifyComplete();
+
+        assertNotNull(captured.get());
+        assertEquals(INTERNAL_TOKEN, captured.get().getRequest().getHeaders().getFirst("X-Internal-Token"));
+        assertNull(captured.get().getRequest().getHeaders().getFirst("X-User-Id"));
+        assertNull(captured.get().getRequest().getHeaders().getFirst("X-User-Role"));
+    }
+
+    @Test
+    void webhookGetRoute_stillRequiresJwt() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/webhooks/sepay").build());
+        AtomicBoolean called = new AtomicBoolean(false);
+        StepVerifier.create(jwtFilter.filter(exchange, ex -> {
+            called.set(true);
+            return Mono.empty();
+        })).verifyComplete();
+
+        assertFalse(called.get());
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+    }
+
     private void assertJsonUtf8(MockServerWebExchange exchange) {
         MediaType contentType = exchange.getResponse().getHeaders().getContentType();
         assertNotNull(contentType);
