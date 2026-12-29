@@ -11,12 +11,12 @@ COPY payment-service/build.gradle ./payment-service/build.gradle
 COPY common-lib/src ./common-lib/src
 COPY user-staff-service/src ./user-staff-service/src
 
-RUN --mount=type=cache,target=/root/.gradle \
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     chmod +x gradlew \
     && ./gradlew :user-staff-service:bootJar --no-daemon -x test \
     && cp "$(find /workspace/user-staff-service/build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' | head -n 1)" /workspace/app.jar
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jdk-alpine
 WORKDIR /app
 
 # ImageSanitizer dùng ImageIO/Graphics2D cần fontconfig trên Alpine

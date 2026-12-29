@@ -2,6 +2,11 @@ package com.homesos247.payment;
 
 import com.homesos247.common.security.InternalTokenAuthFilter;
 import com.homesos247.common.web.GlobalExceptionHandler;
+import com.homesos247.payment.service.OutboxService;
+import com.homesos247.payment.service.PaymentService;
+import com.homesos247.payment.service.ReconciliationService;
+import com.homesos247.payment.service.UnmatchedService;
+import com.homesos247.payment.service.WebhookService;
 import com.homesos247.payment.web.InternalPaymentController;
 import com.homesos247.payment.web.PaymentController;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -21,8 +27,19 @@ class PaymentControllerTest {
 
     @BeforeEach
     void setUp() {
+        PaymentController paymentController = new PaymentController(
+                mock(PaymentService.class),
+                mock(UnmatchedService.class),
+                mock(ReconciliationService.class),
+                mock(OutboxService.class)
+        );
+        InternalPaymentController internalController = new InternalPaymentController(
+                mock(PaymentService.class),
+                mock(com.homesos247.payment.service.IdempotencyService.class),
+                mock(WebhookService.class)
+        );
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new PaymentController(), new InternalPaymentController())
+                .standaloneSetup(paymentController, internalController)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .addFilters(new InternalTokenAuthFilter(INTERNAL_TOKEN))
                 .build();

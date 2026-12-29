@@ -14,7 +14,7 @@ spring:
     username: ${PAYMENT_DB_USER:payment_user}
     password: ${PAYMENT_DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 5
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:5}
       minimum-idle: 2
       connection-timeout: 10000
   jpa:
@@ -26,16 +26,47 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: false
+  task:
+    scheduling:
+      pool:
+        size: 2
 
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics,prometheus
   endpoint:
     health:
       show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
 
 app:
   security:
     internal-service-token: ${INTERNAL_SERVICE_TOKEN}
+  payment:
+    vietqr:
+      expiry-minutes: 14
+      bank-code: ${PAYMENT_VIETQR_BANK_CODE:MB}
+      account-no: ${PAYMENT_VIETQR_ACCOUNT_NO:0000000000}
+      account-name: ${PAYMENT_VIETQR_ACCOUNT_NAME:HOME SOS 247}
+      template: ${PAYMENT_VIETQR_TEMPLATE:compact2}
+    webhook:
+      # Cấu hình xác thực webhook thật (để trống khi chưa có tài khoản payOS/SePay)
+      payos-checksum-key: ${PAYOS_CHECKSUM_KEY:}
+      sepay-hmac-secret: ${SEPAY_HMAC_SECRET:}
+      sepay-api-key: ${SEPAY_API_KEY:}
+      max-timestamp-skew-seconds: 300
+      # Chỉ bật true ở môi trường dev/test khi muốn giả lập webhook đã ký qua endpoint /internal
+      simulation-enabled: ${PAYMENT_WEBHOOK_SIMULATION_ENABLED:false}
+    idempotency:
+      ttl-hours: 24
+      in-progress-wait-millis: 1500
+    revenue:
+      timezone: Asia/Ho_Chi_Minh
+    reconciliation:
+      cron: ${PAYMENT_RECONCILIATION_CRON:0 0 2 * * *}
+    admin-credit:
+      max-single-amount: ${PAYMENT_ADMIN_CREDIT_MAX_AMOUNT:10000000}
