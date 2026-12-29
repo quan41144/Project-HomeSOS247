@@ -11,14 +11,14 @@ COPY payment-service/build.gradle ./payment-service/build.gradle
 COPY common-lib/src ./common-lib/src
 COPY payment-service/src ./payment-service/src
 
-RUN --mount=type=cache,target=/root/.gradle \
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     chmod +x gradlew \
     && ./gradlew :payment-service:bootJar --no-daemon -x test \
     && JAR="$(find payment-service/build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' | head -n 1)" \
     && test -n "$JAR" \
     && cp "$JAR" /workspace/app.jar
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jdk-alpine
 WORKDIR /app
 
 RUN apk add --no-cache curl \

@@ -1,0 +1,36 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://127.0.0.1:55432/payment_test?TimeZone=UTC}
+    username: ${TEST_DB_USER:postgres}
+    password: ${TEST_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 20
+  flyway:
+    enabled: true
+    clean-disabled: false
+
+app:
+  security:
+    internal-service-token: test-internal-token-value
+  payment:
+    vietqr:
+      expiry-minutes: 14
+      bank-code: MB
+      account-no: 0123456789
+      account-name: HOME SOS 247
+      template: compact2
+    webhook:
+      payos-checksum-key: test-payos-checksum-key
+      sepay-hmac-secret: test-sepay-hmac-secret
+      sepay-api-key: test-sepay-api-key
+      max-timestamp-skew-seconds: 300
+      simulation-enabled: true
+    idempotency:
+      ttl-hours: 24
+      in-progress-wait-millis: 3000
+    revenue:
+      timezone: Asia/Ho_Chi_Minh
+    reconciliation:
+      cron: "0 0 2 * * *"
+    admin-credit:
+      max-single-amount: 10000000
