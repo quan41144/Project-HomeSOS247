@@ -15,6 +15,7 @@ app:
   payment:
     vietqr:
       expiry-minutes: 14
+      rate-limit-per-minute: 5
       bank-code: MB
       account-no: 0123456789
       account-name: HOME SOS 247

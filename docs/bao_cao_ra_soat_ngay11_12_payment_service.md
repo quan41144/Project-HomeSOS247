@@ -1,26 +1,27 @@
 # Báo cáo rà soát & kế hoạch Task Ngày 11–12 — payment-service (lõi)
 
-- **Ngày rà soát:** 29/12/2026 (cập nhật % hoàn thành, đề xuất trong task và cải thiện thực tế)
+- **Ngày rà soát:** 29/12/2026 — **cập nhật 30/12/2026 (11:15)**: đã cấu hình xong môi trường SePay + ngrok + `.env` + rebuild `payment-service`, sẵn sàng chạy giao dịch thật 5.000 đ; **đã triển khai xong các đề xuất cải thiện P1** (API Admin đọc `bank_transfers`/`payment_webhook_events`, rate-limit tạo VietQR, structured log + metrics cảnh báo) — người dùng tạm hoãn test chuyển khoản thật
 - **Task:** STT 8 (Ngày 11–12) — `[BE] payment-service (lõi): Ví 2 túi, payment_allocations, VietQR + webhook thật (chống trùng provider_tx_id), unmatched tối thiểu và Doanh thu` — MUST, 4 điểm
 - **Service & DB:** `backend/payment-service` (`:8083`) → `payment_db` (PostgreSQL 17, owner `payment_user`)
-- **Nhánh:** `feat/infra-p0` (sau commit `1846e14`; toàn bộ thay đổi Task 8 đang ở working tree, chưa commit)
-- **Tình trạng tiến độ:** đã trễ lịch kế hoạch Ngày 11–12 (hôm nay 29/12/2026); **đã triển khai xong lõi code + test** (cập nhật cuối ngày 29/12/2026), còn treo duy nhất đầu ra biên bản webhook thật 5.000 đ do chưa có tài khoản payOS/SePay và URL HTTPS công khai.
+- **Nhánh:** `feat/infra-p0` (sau commit `1846e14`; toàn bộ thay đổi Task 8 + bổ sung 30/12 đang ở working tree, chưa commit)
+- **Tình trạng tiến độ:** đã trễ lịch kế hoạch Ngày 11–12 (hôm nay 30/12/2026); **đã triển khai xong lõi code + test + smoke Docker + cấu hình môi trường SePay/ngrok + các cải thiện P1**; còn duy nhất bước chạy giao dịch thật 5.000 đ qua ngrok và điền biên bản (xem [huong_dan_test_sepay_ngrok.md](file:///D:/Rikkei/ThucTap/HomeSOS247/docs/huong_dan_test_sepay_ngrok.md)).
 - **Yêu cầu nộp:** Link hoặc file — API payment-service kèm concurrency test không âm ví, test chống trùng `provider_tx_id` và biên bản test webhook thật (giao dịch thật 5.000 đ)
 
 ---
 
 ## 1. Tóm tắt trạng thái hiện tại
 
-| Phạm vi | Hiện trạng (cập nhật 29/12/2026) |
+| Phạm vi | Hiện trạng (cập nhật 30/12/2026) |
 |---|---|
 | Service `payment-service` | **Đã triển khai lõi đầy đủ**: 10 bảng nghiệp vụ + outbox/reconciliation (12 bảng), entity/repository, service (`WalletService`, `PaymentService`, `LedgerService`, `IdempotencyService`, `VietQrService`, `WebhookService`, `WebhookSignatureVerifier`, `RevenueService`, `UnmatchedService`, `OutboxService`, `ReconciliationService`, `AllocationCalculator`), controller public + internal. |
 | Database `payment_db` | Đã có `V2__payment_core_schema.sql` (Flyway) chạy sạch trên PostgreSQL 17 (Docker Compose) và PostgreSQL 18 local; trigger append-only `wallet_transactions`, CHECK số dư `>= 0`, CHECK audit `ADMIN_CREDIT`, UNIQUE `(provider, provider_tx_id)`, UNIQUE `(scope, idempotency_key)`, index revenue. |
 | Gateway routing | `api-gateway/application.yml` route sẵn `/api/v1/wallets/**`, `/api/v1/payments/**`, `/api/v1/vietqr/**`, `/api/v1/revenue/**`, `/api/v1/webhooks/**` → `payment-service`; `JwtGatewayFilterTest` có ca 401 cho các path payment/wallet/vietqr/revenue. |
 | Gateway auth webhook | **Đã bổ sung**: `POST /api/v1/webhooks/**` nằm trong `PUBLIC_POST_PATHS` của `JwtGatewayFilter` (chỉ POST; GET vẫn 401), vẫn strip `X-User-*` giả mạo; `JwtGatewayFilterTest` xanh. |
 | Schema/ERD `payment_db` | `docs/ERD-payment-service.drawio` hoàn chỉnh (10 bảng nghiệp vụ, Crow's Foot, DAG không vòng FK), đồng bộ với migration và mục 5 báo cáo này. |
-| Webhook provider thật | Đã có cấu hình `PAYMENT_PAYOS_*` / `PAYMENT_SEPAY_*` trong `application.yml`, `.env.example`, `docker-compose.yml` (secret để trống mặc định); verify chữ ký HMAC/API key + timestamp; endpoint giả lập `POST /internal/payments/webhooks/simulate` chỉ bật khi `PAYMENT_WEBHOOK_SIMULATION_ENABLED=true`. **Chưa có tài khoản thật + URL HTTPS nên chưa test giao dịch 5.000 đ thật.** |
-| Docker & smoke | **Đã chạy đầy đủ**: 6/6 container healthy (`postgres`, `payment-service`, `user-staff-service`, `commerce-service`, `ai-assistant-service`, `api-gateway`); `infra/scripts/smoke-services.sh` ĐẠT toàn bộ; Flyway V1+V2 xanh trên PostgreSQL 17. Đã sửa 2 lỗi Dockerfile: `sharing=locked` cho Gradle cache mount và đổi runtime sang `eclipse-temurin:21-jdk-alpine` (do `21-jre-alpine` bị SIGBUS). Integration test chạy trên PostgreSQL 18 local tạm (`127.0.0.1:55432`, DB `payment_test`). |
-| Ước lượng hoàn thành Task 8 | **~85–90%** (ước lượng ~90% khối lượng kỹ thuật: code + schema + test + tài liệu + Docker smoke đã xong); **3/4 đầu ra nghiệm thu đã đạt, còn thiếu duy nhất:** biên bản test webhook thật 5.000 đ với payOS/SePay thật. |
+| Webhook provider thật | Đã có cấu hình `PAYMENT_PAYOS_*` / `PAYMENT_SEPAY_*` trong `application.yml`, `.env.example`, `docker-compose.yml` (secret để trống mặc định); verify chữ ký HMAC/API key + timestamp; **30/12/2026 bổ sung hỗ trợ header `X-SePay-Signature` và chấp nhận API Key hoặc HMAC khi cấu hình cả hai**; endpoint giả lập `POST /internal/payments/webhooks/simulate` chỉ bật khi `PAYMENT_WEBHOOK_SIMULATION_ENABLED=true`. **Trạng thái 30/12 11:00:** đã cài ngrok (Microsoft Store `3.39.11-msix-stable`), tunnel `https://cadet-acorn-shelve.ngrok-free.dev` → `localhost:8080` (đã kiểm tra `GET /api/v1/webhooks/sepay` qua tunnel trả `401` đúng thiết kế); `.env` đã điền `PAYMENT_VIETQR_BANK_CODE=MB`, `ACCOUNT_NO=0962416952`, `ACCOUNT_NAME=NGUYEN DUC HONG QUAN`, `SEPAY_API_KEY` (đã set), `PAYMENT_WEBHOOK_SIMULATION_ENABLED=false`; đã **rebuild `payment-service` từ code mới** và container healthy; đã sinh thử 1 mã QR 5.000 đ (`HS247MY9LSCURQY3G`, hạn 14 phút) qua script `infra/scripts/sepay-e2e-test.ps1 -NoPoll` với số dư ví trước nạp `real=0, demo=0`. **Chưa chuyển khoản thật / chưa có webhook thật nào về DB** (người dùng tạm hoãn test để rà soát báo cáo). |
+| Docker & smoke | **Đã chạy đầy đủ**: 6/6 container healthy (`postgres`, `payment-service`, `user-staff-service`, `commerce-service`, `ai-assistant-service`, `api-gateway`); `payment-service` đã rebuild 30/12 với code mới (verify webhook + P1) và healthy; `infra/scripts/smoke-services.sh` ĐẠT toàn bộ; Flyway V1+V2 xanh trên PostgreSQL 17. Đã sửa 2 lỗi Dockerfile: `sharing=locked` cho Gradle cache mount và đổi runtime sang `eclipse-temurin:21-jdk-alpine` (do `21-jre-alpine` bị SIGBUS). Integration test chạy trên PostgreSQL 18 local tạm (`127.0.0.1:55432`, DB `payment_test`). |
+| Cải thiện vận hành & bảo mật (P1 — 30/12/2026) | **Đã triển khai**: (1) API Admin đọc `GET /api/v1/payments/admin/bank-transfers` (lọc `provider`, `matchStatus`) + chi tiết có `rawPayload`, và `GET /api/v1/payments/admin/webhook-events` (lọc `provider`, `providerTxId`) + chi tiết; (2) rate-limit `POST /api/v1/vietqr/generate` theo user (cửa sổ trượt 60s, mặc định 10/phút, cấu hình `PAYMENT_VIETQR_RATE_LIMIT_PER_MINUTE`, trả 429 `RATE_LIMITED` + `retryAfterSeconds`); (3) structured log có `traceId` (`logging.pattern.level`), đầy đủ `paymentCode`/`providerTxId`/`paymentId`/`bankTransferId` ở các nhánh matched/duplicate/late/unmatched/outgoing, gauge `payment_unmatched_pending` (xem `/actuator/metrics/payment_unmatched_pending` kèm `X-Internal-Token`; `micrometer-registry-prometheus` chưa có trong `build.gradle` nên `/actuator/prometheus` chưa bật) và các counter `payment_webhook_signature_invalid_total`, `payment_webhook_duplicate_total`, `payment_webhook_unmatched_total`, `payment_vietqr_rate_limited_total`. |
+| Ước lượng hoàn thành Task 8 | **~92–95%** (khối lượng kỹ thuật ~97%: code + schema + test + tài liệu + Docker smoke + cấu hình SePay/ngrok/rebuild + cải thiện P1 đã xong); **3/4 đầu ra nghiệm thu đã đạt, còn thiếu duy nhất:** chạy giao dịch thật 5.000 đ và điền biên bản test webhook thật. |
 
 ### 1.1. Breakdown % hoàn thành theo hạng mục MUST
 
@@ -30,13 +31,14 @@
 | 2 | Routing `api-gateway` + ERD/tài liệu `payment_db` | Hoàn thành | 100% (~7% tổng) | ERD 10 bảng, whitelist POST webhook + test, ADR, contract nội bộ |
 | 3 | Migration `V2__payment_core_schema.sql` + entity/repository (12 bảng, trigger append-only, CHECK, index) | Hoàn thành | 100% | Chạy Flyway sạch trên PostgreSQL 17 (Docker Compose) và PostgreSQL 18 local; `ddl-auto: validate` |
 | 4 | Ví 2 túi tạo lười, trừ `demo` trước rồi `real`, ledger append-only, `payment_allocations` hoàn đúng túi, `SELECT ... FOR UPDATE`, `Idempotency-Key`, `ADMIN_CREDIT` vào demo | Hoàn thành | 100% | Có concurrency test, idempotency hash/replay/409, audit `ADMIN_CREDIT` |
-| 5 | VietQR (`payment_code` hạn 14p) + webhook thật payOS/SePay + chống trùng `provider_tx_id UNIQUE` + `unmatched_bank_transfers` + `LATE_PAYMENT_REFUND` + nạp phần thiếu | Hoàn thành phần code/test | 85% | Signature verify payOS/SePay, dedupe `provider_tx_id`, unmatched, late refund, simulation endpoint; **thiếu test giao dịch thật 5.000 đ** |
+| 5 | VietQR (`payment_code` hạn 14p) + webhook thật payOS/SePay + chống trùng `provider_tx_id UNIQUE` + `unmatched_bank_transfers` + `LATE_PAYMENT_REFUND` + nạp phần thiếu | Hoàn thành phần code/test + cấu hình môi trường | 90% | Signature verify payOS/SePay (API Key hoặc HMAC), dedupe `provider_tx_id`, unmatched, late refund, simulation endpoint; `.env` + ngrok + rebuild + sinh QR thử đã sẵn sàng; **thiếu chạy giao dịch thật 5.000 đ và biên bản** |
 | 6 | API doanh thu 2 dòng (`REAL_PAYMENT − REAL_PAYMENT_REFUND`, `DEMO_CREDIT − DEMO_CREDIT_REFUND`) + API đối soát admin + API nội bộ `/internal/payments/**` | Hoàn thành | 100% | Có `/api/v1/revenue/summary`, `/api/v1/revenue/daily`, unmatched admin resolve, reconciliation, internal charge/refund/get |
-| 7 | Concurrency test không âm ví + test chống trùng `provider_tx_id` + test revenue/UTC+7 + test bảo mật | Hoàn thành | 100% | **43/43 test xanh** (`payment-service`), `api-gateway:test` xanh |
-| 8 | Biên bản test webhook thật 5.000 đ (che secret) | Chưa làm | 0% | Đầu ra bắt buộc; bị chặn bởi tài khoản provider + URL HTTPS công khai |
-| | **Tổng ước lượng** | **Lõi hoàn thành, thiếu biên bản thật** | **~85–90%** | Nếu tính đủ đầu ra bắt buộc nghiệm thu: còn 1 mục biên bản webhook thật 5.000 đ |
+| 7 | Concurrency test không âm ví + test chống trùng `provider_tx_id` + test revenue/UTC+7 + test bảo mật | Hoàn thành | 100% | **49/49 test xanh** (`payment-service`), `api-gateway:test` xanh |
+| 8 | Biên bản test webhook thật 5.000 đ (che secret) | Sẵn sàng chạy thật, chưa thực hiện | 0% (đã có khung + script + hướng dẫn + môi trường cấu hình xong) | Đầu ra bắt buộc; tài khoản SePay + ngrok + `.env` + rebuild đã xong — chỉ cần chuyển khoản thật 5.000 đ theo [huong_dan_test_sepay_ngrok.md](file:///D:/Rikkei/ThucTap/HomeSOS247/docs/huong_dan_test_sepay_ngrok.md) và điền [bien_ban_test_webhook_5000d.md](file:///D:/Rikkei/ThucTap/HomeSOS247/docs/bien_ban_test_webhook_5000d.md) |
+| 9 | Cải thiện P1 (API Admin audit, rate-limit VietQR, structured log + metrics cảnh báo) | Hoàn thành | 100% (~5% tổng) | Đã code + test + rebuild container; xem mục 11.6 |
+| | **Tổng ước lượng** | **Lõi + môi trường + P1 hoàn thành, thiếu biên bản thật** | **~92–95%** | Nếu tính đủ đầu ra bắt buộc nghiệm thu: còn 1 mục biên bản webhook thật 5.000 đ (và cập nhật cột H9 file Excel) |
 
-> Nhận xét nhanh: toàn bộ code chạy được, schema, test concurrency/dedupe/revenue/bảo mật và tài liệu đã hoàn thành; chỉ còn đầu ra **biên bản test webhook thật 5.000 đ** phụ thuộc tài khoản payOS/SePay + URL HTTPS công khai.
+> Nhận xét nhanh: toàn bộ code chạy được, schema, test concurrency/dedupe/revenue/bảo mật và tài liệu đã hoàn thành; môi trường test thật (SePay + ngrok + `.env` + rebuild) cũng đã sẵn sàng; chỉ còn thao tác **chuyển khoản thật 5.000 đ** để có dữ liệu thật điền biên bản.
 
 ---
 
@@ -241,28 +243,50 @@ erDiagram
 - [x] Chuyển khoản sai tiền/sai nội dung/không tìm thấy mã ghi `unmatched_bank_transfers`, tiền vẫn được ghi nhận trong `bank_transfers`; trả 200 cho provider.
 - [x] Chuyển tiền trễ sau khi mã hết hạn/đơn hủy → cộng `real_balance` với `LATE_PAYMENT_REFUND`, không tính doanh thu.
 - [x] `GET /api/v1/revenue/summary?from=&to=` trả 2 dòng đúng công thức: doanh thu thực thu (`REAL_PAYMENT` trừ hoàn `REAL_PAYMENT_REFUND`, loại nạp ví/`ADMIN_CREDIT`/`LATE_PAYMENT_REFUND`) và giá trị đơn trả bằng demo (`DEMO_CREDIT` trừ hoàn `DEMO_CREDIT_REFUND`), đúng múi giờ `Asia/Ho_Chi_Minh`; kèm `/api/v1/revenue/daily`.
-- [x] Test concurrency không âm ví + test chống trùng `provider_tx_id` + test revenue/UTC+7 + test bảo mật chạy xanh (`:payment-service:test` 43/43, `:api-gateway:test` xanh).
-- [ ] Biên bản test webhook thật 5.000 đ (che secret) đính kèm `docs/bien_ban_test_webhook_5000d.md` — **còn thiếu**, chặn bởi tài khoản payOS/SePay và URL HTTPS công khai.
+- [x] Test concurrency không âm ví + test chống trùng `provider_tx_id` + test revenue/UTC+7 + test bảo mật chạy xanh (`:payment-service:test` 49/49, `:api-gateway:test` xanh).
+- [x] Cải thiện P1 (30/12/2026): API Admin đọc `bank-transfers` + `webhook-events` (lọc + chi tiết `rawPayload`), rate-limit `POST /api/v1/vietqr/generate` theo user (429 `RATE_LIMITED`), structured log kèm `traceId`/`paymentCode`/`providerTxId`/`paymentId`, gauge `payment_unmatched_pending` và counter cảnh báo webhook.
+- [ ] Biên bản test webhook thật 5.000 đ (che secret) đính kèm `docs/bien_ban_test_webhook_5000d.md` — **còn thiếu**; môi trường đã sẵn sàng (SePay + ngrok `https://cadet-acorn-shelve.ngrok-free.dev` + `.env` + rebuild), chưa thực hiện chuyển khoản thật.
 - [x] Không commit secret webhook/`.env` (secret để trống mặc định trong `application.yml`/`.env.example`, đọc từ biến môi trường).
 
 ---
 
-## 7. Lệnh kiểm chứng & kết quả thực tế (29/12/2026)
+## 7. Lệnh kiểm chứng & kết quả thực tế (cập nhật 30/12/2026)
 
 ```powershell
 cd backend
 .\gradlew.bat :payment-service:test :api-gateway:test --console=plain --offline
-# BUILD SUCCESSFUL in 1m 2s
-# payment-service: 43/43 tests xanh (PaymentApiIntegrationTest 6, PaymentControllerTest 3,
+# BUILD SUCCESSFUL (chạy lại 30/12/2026 sau khi sửa WebhookSignatureVerifier)
+# payment-service: 49/49 tests xanh (PaymentApiIntegrationTest 8, PaymentControllerTest 3,
 #   PaymentServiceIntegrationTest 8, RevenueIntegrationTest 3, AllocationCalculatorTest 5,
-#   WebhookSignatureVerifierTest 8, VietQrWebhookIntegrationTest 10)
-# api-gateway:test: UP-TO-DATE (đã chạy xanh trước đó, gồm 2 test mới cho webhook POST public)
+#   VietQrRateLimiterTest 2, WebhookSignatureVerifierTest 10, VietQrWebhookIntegrationTest 10)
+# api-gateway:test: xanh (gồm 2 test mới cho webhook POST public)
 
 .\gradlew.bat :payment-service:bootJar --console=plain --offline
 # BUILD SUCCESSFUL in 20s
 ```
 
 > Integration test dùng PostgreSQL 18 local tạm ở `127.0.0.1:55432` (DB `payment_test`). Đã chạy lại smoke Docker Compose đầy đủ (PostgreSQL 17 + 5 service) — xem kết quả bên dưới.
+
+### 7.0. Trạng thái môi trường test SePay thật (30/12/2026 11:00)
+
+```powershell
+# ngrok bản Microsoft Store 3.39.11-msix-stable, tunnel tĩnh:
+# https://cadet-acorn-shelve.ngrok-free.dev -> http://localhost:8080
+# Kiểm tra tunnel: GET /api/v1/webhooks/sepay -> 401 (đúng: chỉ POST là public)
+
+docker compose --env-file .env up -d --build payment-service
+docker compose --env-file .env ps
+# 6/6 container healthy, homesos-payment đã build lại từ code 30/12
+
+docker exec homesos-payment printenv | Select-String '^(SEPAY_API_KEY|SEPAY_HMAC_SECRET|PAYMENT_VIETQR_)' | ForEach-Object { $_.Line -replace '=(.+)$','=<set>' }
+# SEPAY_API_KEY=<set> (36 ký tự); SEPAY_HMAC_SECRET= (trống); PAYMENT_VIETQR_BANK_CODE=MB;
+# PAYMENT_VIETQR_ACCOUNT_NO=0962416952; PAYMENT_VIETQR_ACCOUNT_NAME=NGUYEN DUC HONG QUAN; TEMPLATE=compact2; SIMULATION=false
+
+.\infra\scripts\sepay-e2e-test.ps1 -NoPoll
+# user=c53dafe8-a20f-4f08-978f-679de6c830d0; real_balance=0 demo_balance=0
+# paymentCode=HS247MY9LSCURQY3G; amount=5000 VND; expiresAt=2026-12-30T04:10:40Z (11:10:40 giờ VN)
+# Chưa chuyển khoản thật -> chưa có webhook thật ghi vào DB
+```
 
 ### 7.1. Smoke Docker Compose (29/12/2026)
 
@@ -297,7 +321,7 @@ wsl -d Ubuntu-22.04 bash -lc "cd /mnt/d/Rikkei/ThucTap/HomeSOS247 && SMOKE_EMAIL
 
 ## 8. Kết luận
 
-Tính đến cuối ngày **29/12/2026**, Task 8 đã hoàn thành khoảng **85–90%** (ước lượng ~90% khối lượng kỹ thuật; 3/4 đầu ra nghiệm thu đã đạt): toàn bộ schema `V2__payment_core_schema.sql`, ví 2 túi, ledger append-only, `payment_allocations`, idempotency Stripe-style, VietQR 14 phút, webhook verify chữ ký + chống trùng `provider_tx_id`, `unmatched_bank_transfers`, `LATE_PAYMENT_REFUND`, API doanh thu 2 dòng theo `Asia/Ho_Chi_Minh`, outbox + reconciliation, whitelist gateway, ADR + contract nội bộ, 43 test xanh và **smoke Docker Compose đầy đủ (6 container healthy + `smoke-services.sh` ĐẠT)** đã xong. **Đầu ra còn thiếu duy nhất:** biên bản test webhook thật 5.000 đ với payOS/SePay + URL HTTPS công khai (người dùng chưa có tài khoản provider). Các đề xuất thực thi chi tiết ở mục 9, điểm cần cải thiện theo góc nhìn dự án thực tế ở mục 10 và nhật ký triển khai ở mục 11.
+Tính đến **30/12/2026 11:15**, Task 8 đã hoàn thành khoảng **92–95%** (khối lượng kỹ thuật ~97%; 3/4 đầu ra nghiệm thu đã đạt): toàn bộ schema `V2__payment_core_schema.sql`, ví 2 túi, ledger append-only, `payment_allocations`, idempotency Stripe-style, VietQR 14 phút, webhook verify chữ ký/API key (hỗ trợ `X-SePay-Signature` + API Key hoặc HMAC) + chống trùng `provider_tx_id`, `unmatched_bank_transfers`, `LATE_PAYMENT_REFUND`, API doanh thu 2 dòng theo `Asia/Ho_Chi_Minh`, outbox + reconciliation, whitelist gateway, ADR + contract nội bộ, **49 unit/integration/API test xanh** (45 test trước + 4 test mới cho rate-limit và API Admin audit) và **smoke Docker Compose đầy đủ (6 container healthy + `smoke-services.sh` ĐẠT)** đã xong. **Môi trường test thật cũng đã sẵn sàng:** ngrok (Microsoft Store) chạy tunnel tĩnh `https://cadet-acorn-shelve.ngrok-free.dev` → `localhost:8080`, `.env` đã điền tài khoản MB `0962416952` + `SEPAY_API_KEY`, `payment-service` đã rebuild từ code mới và healthy. **Các đề xuất P1 đã hoàn thành:** API Admin đọc `bank_transfers`/`payment_webhook_events`, rate-limit tạo VietQR theo user, structured log + metrics/gauge cảnh báo. **Đầu ra còn thiếu duy nhất:** chuyển khoản thật 5.000 đ để nhận webhook thật và điền biên bản [bien_ban_test_webhook_5000d.md](file:///D:/Rikkei/ThucTap/HomeSOS247/docs/bien_ban_test_webhook_5000d.md) (người dùng tạm hoãn test). Các đề xuất thực thi chi tiết ở mục 9, điểm cần cải thiện theo góc nhìn dự án thực tế ở mục 10 và nhật ký triển khai ở mục 11.
 
 **Bản vẽ ERD hoàn chỉnh 10 bảng (DAG thuần, đã chuẩn hóa Crow's Foot 12 cạnh) nằm tại:** [ERD-payment-service.drawio](file:///D:/Rikkei/ThucTap/HomeSOS247/docs/ERD-payment-service.drawio) (cùng style với `ERD-Project-HomeSOS247.drawio`).
 
@@ -357,16 +381,58 @@ Tính đến cuối ngày **29/12/2026**, Task 8 đã hoàn thành khoảng **85
 - **Doanh thu & admin:** `RevenueService` + `GET /api/v1/revenue/summary` và `/api/v1/revenue/daily` tách 2 dòng (`REAL_PAYMENT − REAL_PAYMENT_REFUND` và `DEMO_CREDIT − DEMO_CREDIT_REFUND`), loại trừ nạp ví/`ADMIN_CREDIT`/`LATE_PAYMENT_REFUND`, đúng biên ngày `Asia/Ho_Chi_Minh`; `UnmatchedService` + API admin xem/resolve unmatched; `ReconciliationService` + job đối soát định kỳ `SUM(ledger) == balance` và `SUM(allocations) == payments.amount`; `OutboxService` ghi `payment_outbox_events` cùng transaction.
 - **Gateway & hạ tầng:** whitelist `POST /api/v1/webhooks/**` trong `JwtGatewayFilter` (vẫn strip `X-User-*`), test gateway xanh; cập nhật `docker-compose.yml` và `.env.example` cho `payment-service` (secret để trống mặc định).
 - **Tài liệu:** `docs/contract_payment_internal.md` (contract nội bộ cho `commerce-service`), `docs/ADR-payment-core.md` (ADR-1..ADR-8), báo cáo này.
+- **Bổ sung 30/12/2026 (chuẩn bị test SePay thật):** `WebhookSignatureVerifier` hỗ trợ thêm header `X-SePay-Signature` và chấp nhận API Key hoặc HMAC khi cấu hình cả hai (kèm 2 unit test mới); thêm script `infra/scripts/sepay-e2e-test.ps1` (tạo QR 5.000 đ, poll tới `PAID`, in snapshot DB); thêm `docs/huong_dan_test_sepay_ngrok.md` và khung biên bản `docs/bien_ban_test_webhook_5000d.md`.
+- **Cấu hình môi trường test thật 30/12/2026 (11:00):** cài ngrok từ Microsoft Store (`3.39.11-msix-stable`), chạy tunnel tĩnh `https://cadet-acorn-shelve.ngrok-free.dev` → `localhost:8080`; điền `.env` (không commit): `PAYMENT_VIETQR_BANK_CODE=MB`, `PAYMENT_VIETQR_ACCOUNT_NO=0962416952`, `PAYMENT_VIETQR_ACCOUNT_NAME=NGUYEN DUC HONG QUAN`, `PAYMENT_VIETQR_TEMPLATE=compact2`, `SEPAY_API_KEY` (đã set, không ghi giá trị vào tài liệu), `PAYMENT_WEBHOOK_SIMULATION_ENABLED=false`; rebuild `payment-service` từ code mới (healthy 6/6); sửa lệnh kiểm tra env trong hướng dẫn do PowerShell không truyền đúng dấu nháy đơn vào `sh -c`. Đã sinh thử mã QR 5.000 đ `HS247MY9LSCURQY3G` (hết hạn 11:10:40) qua `sepay-e2e-test.ps1 -NoPoll` với số dư `real=0, demo=0`; **chưa chuyển khoản thật** nên chưa có dữ liệu webhook thật trong DB.
+- **Cải thiện P1 30/12/2026 (11:15):** thêm `AdminAuditService` + endpoint `GET /api/v1/payments/admin/bank-transfers` (lọc `provider`, `matchStatus`, phân trang) / `/{id}` (có `rawPayload`) và `GET /api/v1/payments/admin/webhook-events` (lọc `provider`, `providerTxId`, phân trang) / `/{id}` (có `rawPayload`), chỉ ADMIN; thêm `VietQrRateLimiter` (cửa sổ trượt 60s theo user, mặc định 10 mã/phút, cấu hình `PAYMENT_VIETQR_RATE_LIMIT_PER_MINUTE`, trả HTTP 429 `RATE_LIMITED` + `retryAfterSeconds`, bỏ qua replay cùng `Idempotency-Key`); thêm `PaymentMetricsConfig` gauge `payment_unmatched_pending`; bổ sung log có `traceId` (`logging.pattern.level: "%5p [%X{traceId:-}]"`) và đầy đủ `paymentCode`/`providerTxId`/`paymentId`/`bankTransferId` ở mọi nhánh webhook; cập nhật `application.yml`, `docker-compose.yml`, `.env.example` cho biến rate-limit; cập nhật hướng dẫn test dùng API Admin audit thay cho SQL.
 
 ### 11.2. Kết quả kiểm thử
 
-- `:payment-service:test`: **43/43 test xanh** (unit + integration + API) trên PostgreSQL 18 local tạm.
+- `:payment-service:test`: **49/49 test xanh** (cập nhật 30/12/2026: 43 test gốc + 2 test SePay + 4 test mới cho rate-limit và API Admin audit; unit + integration + API) trên PostgreSQL 18 local tạm — gồm `PaymentApiIntegrationTest` 8, `PaymentControllerTest` 3, `PaymentServiceIntegrationTest` 8, `RevenueIntegrationTest` 3, `AllocationCalculatorTest` 5, `VietQrRateLimiterTest` 2, `WebhookSignatureVerifierTest` 10, `VietQrWebhookIntegrationTest` 10.
 - `:api-gateway:test`: xanh (bao gồm 2 test mới cho webhook POST public và GET vẫn 401).
 - `:payment-service:bootJar`: `BUILD SUCCESSFUL`.
 - **Smoke Docker Compose (29/12/2026):** build + khởi động đủ 6 container (healthy); Flyway V1+V2 xanh trên PostgreSQL 17 (`payment_db` đủ 12 bảng); `infra/scripts/smoke-services.sh` **ĐẠT toàn bộ** (health 5 service, chặn bypass nội bộ, JWT/session 1 thiết bị, CORS, commerce/payment forwarding, AI SSE, logout từ xa). Đã kiểm tra live `POST /api/v1/webhooks/sepay` qua Gateway tới được `payment-service` (`WEBHOOK_NOT_CONFIGURED` do chưa có secret) và `GET` vẫn 401.
 - **Sửa hạ tầng Docker:** thêm `sharing=locked` cho Gradle cache mount trong 4 Dockerfile; chuyển runtime 4 Dockerfile sang `eclipse-temurin:21-jdk-alpine` do `21-jre-alpine` bị SIGBUS trên Docker Desktop hiện tại.
+- **Kiểm tra live 30/12/2026 sau rebuild P1:** `docker compose --env-file .env up -d --build payment-service` thành công, 6/6 container healthy; env trong container có `PAYMENT_VIETQR_RATE_LIMIT_PER_MINUTE=<set>`, `SEPAY_API_KEY=<set>`; `GET /actuator/health` trả `{"status":"UP"}`; `GET /actuator/metrics/payment_unmatched_pending` (kèm `X-Internal-Token`) trả `value=0.0`. Lưu ý `/actuator/prometheus` chưa bật do chưa có dependency `micrometer-registry-prometheus`.
 
 ### 11.3. Còn thiếu / bước tiếp theo
 
-1. **Biên bản test webhook thật 5.000 đ (P0 đầu ra):** cần tài khoản payOS hoặc SePay + URL HTTPS công khai (staging hoặc Cloudflare Tunnel/ngrok), điền secret qua biến môi trường, chạy giao dịch 5.000 đ thật và ghi `docs/bien_ban_test_webhook_5000d.md` (che secret, kèm log/DB snapshot, kiểm tra gửi lặp không cộng trùng).
-2. **Tích hợp `commerce-service` (Task 9):** gọi `/internal/payments/charge` và `/refund` theo `docs/contract_payment_internal.md`.
+1. **Biên bản test webhook thật 5.000 đ (P0 đầu ra — môi trường đã sẵn sàng, chưa chạy giao dịch thật):** ngrok, `.env`, rebuild `payment-service` và script đã xong; chỉ cần xác nhận webhook trên SePay trỏ `https://cadet-acorn-shelve.ngrok-free.dev/api/v1/webhooks/sepay` (API Key trùng `SEPAY_API_KEY`), chạy `infra/scripts/sepay-e2e-test.ps1` (mã cũ `HS247MY9LSCURQY3G` đã hết hạn 11:10:40 nên cần tạo mã mới) và chuyển khoản thật 5.000 đ đúng nội dung; sau đó kiểm tra log/DB hoặc API Admin audit, test resend (chống trùng), sai số tiền/sai nội dung (`unmatched`), trả trễ (`LATE_PAYMENT_REFUND`) và điền kết quả thật vào [bien_ban_test_webhook_5000d.md](file:///D:/Rikkei/ThucTap/HomeSOS247/docs/bien_ban_test_webhook_5000d.md).
+2. **Cập nhật cột kết quả trong `docs/Danh_sach_task.xlsx`:** Task 8 đã có ở sheet `Task` (STT 8, dòng 9: `[BE] payment-service (lõi)`, MUST, Ngày 11–12, 4 điểm); cột **H9** (link/kết quả) đang trống — điền link `docs/bien_ban_test_webhook_5000d.md` + commit hash sau khi test xong.
+3. **Commit phần bổ sung 30/12 lên `feat/infra-p0`:** code P1 + test (`AdminAuditService`, `VietQrRateLimiter`, `PaymentMetricsConfig`, `PaymentController`, DTO/repository, `WebhookService`, `VietQrService`, `PaymentProperties`, `application.yml`, `application-test.yml`), `WebhookSignatureVerifier` + test, `docker-compose.yml`, `.env.example`, `infra/scripts/sepay-e2e-test.ps1`, `docs/huong_dan_test_sepay_ngrok.md`, `docs/bien_ban_test_webhook_5000d.md`, `docs/ADR-payment-core.md`, báo cáo này — **không add `.env`, `docs/yeu_cau.md`**.
+4. **Tích hợp `commerce-service` (Task 9):** gọi `/internal/payments/charge` và `/refund` theo `docs/contract_payment_internal.md`.
+5. **Dọn dẹp sau test:** tắt ngrok, xoá webhook tạm trên SePay nếu không dùng, đảm bảo không lộ secret trong ảnh/log/biên bản.
+
+### 11.4. Đề xuất mới cho test SePay + ngrok (30/12/2026)
+
+1. **Dùng ngrok domain tĩnh miễn phí** (`ngrok http --domain=<ten>.ngrok-free.app 8080`) thay vì URL random mỗi lần chạy — không phải sửa webhook URL trên SePay Dashboard mỗi khi restart; trỏ cổng **8080 (Gateway)** để đi đúng route public `POST /api/v1/webhooks/sepay` và tự gắn `X-Internal-Token`.
+2. **Điền đúng tài khoản ngân hàng liên kết SePay** vào `.env` (`PAYMENT_VIETQR_BANK_CODE`, `PAYMENT_VIETQR_ACCOUNT_NO`, `PAYMENT_VIETQR_ACCOUNT_NAME`) trước khi sinh QR — mặc định hiện là `MB / 0000000000 / HOME SOS 247` nên QR sẽ trỏ sai tài khoản nếu không đổi.
+3. **Xác thực SePay linh hoạt:** SePay Dashboard mặc định dùng `Authorization: Apikey <API_KEY>`; code vừa được sửa để nhận cả `X-SePay-Signature` và chấp nhận **API Key hoặc HMAC** khi cấu hình cả hai — chỉ cần điền `SEPAY_API_KEY` (và `SEPAY_HMAC_SECRET` nếu bật chữ ký).
+4. **Chụp bằng chứng từ ngrok Traffic Inspector** (`http://127.0.0.1:4040`) để lấy request webhook thật (headers + JSON payload), che `Authorization`/chữ ký trước khi đưa vào biên bản.
+5. **Chạy đủ 4 kịch bản MUST trước khi chốt biên bản:** (a) 5.000 đ đúng mã → `TOPUP_VIETQR` + `PAID` + `real_balance +5.000`; (b) resend webhook → `DUPLICATE`, không cộng lần 2; (c) sai số tiền/sai nội dung → `unmatched_bank_transfers` (`PENDING`); (d) chuyển trễ sau 14 phút → `LATE_PAYMENT_REFUND`, không tính doanh thu. Nên test thêm `ORDER_PAYMENT` qua VietQR để xác nhận 2 bút toán `TOPUP_VIETQR` + `REAL_PAYMENT` và doanh thu thực thu.
+6. **Sau khi test:** tắt ngrok, xoá webhook tạm trên SePay nếu không dùng; không commit `.env`/secret; cân nhắc thêm endpoint Admin đọc `bank_transfers`/`payment_webhook_events` để đối soát không cần SQL (cải thiện tương lai).
+
+### 11.5. Đề xuất hiện tại (30/12/2026 — khi chưa test giao dịch thật)
+
+**P0 — hoàn tất đầu ra Task 8 (chỉ còn 1 bước):**
+1. **Chạy giao dịch thật 5.000 đ khi bạn sẵn sàng:** kiểm tra webhook trên SePay trỏ đúng `https://cadet-acorn-shelve.ngrok-free.dev/api/v1/webhooks/sepay`, chọn sự kiện tiền vào, bảo mật API Key trùng `SEPAY_API_KEY`; chạy `infra/scripts/sepay-e2e-test.ps1` (script tự poll tới `PAID` và in snapshot DB) rồi quét QR/chuyển khoản đúng 5.000 đ + nội dung `paymentCode`.
+2. **Chụp bằng chứng đầy đủ ngay trong lần test:** log `Webhook matched ...` của `payment-service`, snapshot 5 bảng (`bank_transfers`, `vietqr_payment_codes`, `payments`, `wallet_transactions`, `wallets`) hoặc gọi API Admin audit mới, request trong ngrok Inspector `http://127.0.0.1:4040` (che `Authorization: Apikey ...`), rồi bấm **Resend** trên SePay để chứng minh chống trùng `provider_tx_id` (HTTP 200 `DUPLICATE`, số dư không tăng lần 2).
+3. **Test thêm 2 kịch bản MUST nếu còn thời gian:** sai số tiền/sai nội dung → `unmatched_bank_transfers` `PENDING` + vẫn lưu `bank_transfers`; trả trễ (sửa `expires_at`/`created_at` trong DB test hoặc chờ 14 phút) → `LATE_PAYMENT_REFUND`, không tính doanh thu. Tuỳ chọn: `ORDER_PAYMENT` để xác nhận 2 bút toán `TOPUP_VIETQR` + `REAL_PAYMENT` và doanh thu thực thu.
+4. **Chốt hồ sơ sau test:** điền số liệu thật vào `docs/bien_ban_test_webhook_5000d.md`, nâng báo cáo lên 100%, điền link vào cột **H9** của `docs/Danh_sach_task.xlsx`, commit rõ từng file lên `feat/infra-p0` (không add `.env`, `docs/yeu_cau.md`) và push.
+
+**P1 — đã hoàn thành ngày 30/12/2026 (chi tiết ở mục 11.6):** API Admin audit `bank_transfers`/`payment_webhook_events`, rate-limit `POST /api/v1/vietqr/generate` theo user, structured log có `traceId` + metrics/gauge cảnh báo.
+
+**Còn lại sau Task 8 (không chặn đầu ra):**
+5. **Chuẩn bị đường lên staging/production:** thay ngrok bằng HTTPS cố định (Cloudflare Tunnel/VPS có domain), đưa secret vào secret manager/K8s Secret thay vì `.env`, hỗ trợ xoay `SEPAY_API_KEY`/HMAC, và không dùng chung tài khoản ngân hàng cá nhân cho môi trường thật.
+6. **Rủi ro cần lưu ý:** mã QR đã sinh thử (`HS247MY9LSCURQY3G`) hết hạn 11:10:40 — khi nào test thì chạy lại script để lấy mã mới; nếu ngrok bị tắt/đổi domain phải cập nhật lại URL trên SePay; nếu chọn HMAC trên SePay thì phải điền `SEPAY_HMAC_SECRET` (hiện `.env` đang để trống, dùng API Key).
+
+### 11.6. Đã triển khai các đề xuất cải thiện P1 (30/12/2026)
+
+1. **API Admin đọc dữ liệu đối soát webhook** (`AdminAuditService`, chỉ `ADMIN`, gọi qua Gateway):
+   - `GET /api/v1/payments/admin/bank-transfers?provider=&matchStatus=&page=&size=` — danh sách `bank_transfers` (không kèm `rawPayload`), lọc theo `provider` (`PAYOS`/`SEPAY`) và `matchStatus` (`MATCHED`/`UNMATCHED`/`LATE_REFUND`).
+   - `GET /api/v1/payments/admin/bank-transfers/{id}` — chi tiết kèm `rawPayload`.
+   - `GET /api/v1/payments/admin/webhook-events?provider=&providerTxId=&page=&size=` — danh sách `payment_webhook_events`.
+   - `GET /api/v1/payments/admin/webhook-events/{id}` — chi tiết kèm `rawPayload`.
+2. **Rate-limit tạo VietQR** (`VietQrRateLimiter` + `PaymentProperties.VietQr.rateLimitPerMinute`): cửa sổ trượt 60 giây theo `user_id`, mặc định **10 mã/phút**, cấu hình `PAYMENT_VIETQR_RATE_LIMIT_PER_MINUTE` (đã thêm vào `application.yml`, `docker-compose.yml`, `.env.example`); vượt ngưỡng trả HTTP **429** `RATE_LIMITED` kèm `retryAfterSeconds`; replay cùng `Idempotency-Key` không bị tính thêm; `createOrderPaymentQr` nội bộ không bị chặn.
+3. **Structured log & metrics cảnh báo:** thêm `logging.pattern.level: "%5p [%X{traceId:-}]"` để log luôn có `traceId` từ `TraceIdFilter`; các log webhook (matched, duplicate event/`provider_tx_id`, late refund, unmatched, bỏ qua tiền ra) đều ghi `provider`, `providerTxId`, `paymentCode`, `paymentId`, `bankTransferId`, `amount`; thêm gauge `payment_unmatched_pending` (`PaymentMetricsConfig`) và giữ các counter `payment_webhook_signature_invalid_total`, `payment_webhook_duplicate_total`, `payment_webhook_unmatched_total`, `payment_webhook_matched_total`, `payment_webhook_late_refund_total`, `payment_vietqr_rate_limited_total`, `payment_vietqr_generated_total` (xem `/actuator/metrics/<tên>` kèm `X-Internal-Token`; đã kiểm tra live `payment_unmatched_pending` trả `0.0`; `micrometer-registry-prometheus` chưa có trong `build.gradle` nên chưa scrape được `/actuator/prometheus` — bổ sung dependency này khi lên staging/CI).
+4. **Kiểm thử:** thêm `VietQrRateLimiterTest` (2 test: chặn sau ngưỡng + hồi phục sau 60s + user khác không ảnh hưởng; tắt khi limit ≤ 0) và 2 test tích hợp API trong `PaymentApiIntegrationTest` (rate-limit 429 qua HTTP; ADMIN đọc/filter `bank-transfers` + `webhook-events`, CUSTOMER bị 403, chi tiết có `rawPayload`). Tổng **49/49 test xanh**.
+5. **Tài liệu:** cập nhật [huong_dan_test_sepay_ngrok.md](file:///D:/Rikkei/ThucTap/HomeSOS247/docs/huong_dan_test_sepay_ngrok.md) (dùng API Admin audit để đối soát thay vì chỉ SQL) và báo cáo này.

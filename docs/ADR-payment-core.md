@@ -36,7 +36,7 @@
 ## ADR-6: Bảo mật webhook & phân quyền
 
 - **Quyết định:** Gateway whitelist `POST /api/v1/webhooks/**` (vẫn strip `X-User-*` và gắn `X-Internal-Token`); `payment-service` vẫn yêu cầu `X-Internal-Token` ở filter và tự verify chữ ký:
-  - SePay: HMAC-SHA256 raw body (`X-Signature`) hoặc API key (`Authorization: Apikey ...`).
+  - SePay: HMAC-SHA256 raw body (`X-SePay-Signature` hoặc `X-Signature`) hoặc API key (`Authorization: Apikey ...` / `X-Api-Key`); khi cấu hình cả hai (30/12/2026) chấp nhận nếu MỘT trong hai hợp lệ để tương thích mọi chế độ xác thực trên SePay Dashboard.
   - payOS: HMAC-SHA256 chuỗi sorted `k=v&...` của object `data`.
   - Kiểm tra `X-Timestamp` chống replay nếu có.
   - Chỉ ghi `payment_webhook_events` khi chữ ký hợp lệ (tránh attacker chiếm `event_key`).

@@ -41,13 +41,31 @@ class WebhookSignatureVerifierTest {
                 + "\"accountNumber\":\"0123456789\",\"transferType\":\"in\",\"transactionDate\":\"2026-12-29 15:30:00\"}";
         String signature = WebhookSignatureVerifier.hmacSha256Hex(body, "sepay-secret");
 
-        var verified = verifier.verifyAndParse("sepay", Map.of("X-Signature", "sha256=" + signature), body);
+        var verified = verifier.verifyAndParse("sepay", Map.of("X-SePay-Signature", "sha256=" + signature), body);
 
         assertEquals(Provider.SEPAY, verified.provider());
         assertEquals("12345", verified.providerTxId());
         assertEquals(5_000L, verified.amount());
         assertEquals("CK HS247ABC1234", verified.content());
         assertEquals(Instant.parse("2026-12-29T08:30:00Z"), verified.transferTime());
+    }
+
+    @Test
+    void sepayAcceptsApiKeyWhenBothHmacAndApiKeyConfigured() {
+        properties.getWebhook().setSepayApiKey("sepay-api-key");
+        String body = "{\"id\":2,\"transferAmount\":5000,\"content\":\"HS247ABCD\"}";
+        var verified = verifier.verifyAndParse("sepay", Map.of("Authorization", "Apikey sepay-api-key"), body);
+        assertEquals(Provider.SEPAY, verified.provider());
+        assertEquals("2", verified.providerTxId());
+    }
+
+    @Test
+    void sepayRejectsWrongApiKeyAndMissingSignatureWhenBothConfigured() {
+        properties.getWebhook().setSepayApiKey("sepay-api-key");
+        String body = "{\"id\":2,\"transferAmount\":5000,\"content\":\"HS247ABCD\"}";
+        PaymentException ex = assertThrows(PaymentException.class, () -> verifier.verifyAndParse(
+                "sepay", Map.of("Authorization", "Apikey wrong-key"), body));
+        assertEquals("INVALID_WEBHOOK_SIGNATURE", ex.getErrorCode());
     }
 
     @Test

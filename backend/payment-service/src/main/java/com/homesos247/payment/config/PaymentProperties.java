@@ -21,6 +21,7 @@ public class PaymentProperties {
 
     public static class VietQr {
         private int expiryMinutes = 14;
+        private int rateLimitPerMinute = 10;
         private String bankCode = "MB";
         private String accountNo = "0000000000";
         private String accountName = "HOME SOS 247";
@@ -28,6 +29,8 @@ public class PaymentProperties {
 
         public int getExpiryMinutes() { return expiryMinutes; }
         public void setExpiryMinutes(int expiryMinutes) { this.expiryMinutes = expiryMinutes; }
+        public int getRateLimitPerMinute() { return rateLimitPerMinute; }
+        public void setRateLimitPerMinute(int rateLimitPerMinute) { this.rateLimitPerMinute = rateLimitPerMinute; }
         public String getBankCode() { return bankCode; }
         public void setBankCode(String bankCode) { this.bankCode = bankCode; }
         public String getAccountNo() { return accountNo; }

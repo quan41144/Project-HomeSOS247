@@ -1,8 +1,11 @@
 package com.homesos247.payment.repository;
 
 import com.homesos247.payment.domain.entity.BankTransfer;
+import com.homesos247.payment.domain.enums.PaymentTypes.MatchStatus;
 import com.homesos247.payment.domain.enums.PaymentTypes.Provider;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -17,6 +20,15 @@ public interface BankTransferRepository extends JpaRepository<BankTransfer, UUID
     Optional<BankTransfer> findByProviderAndProviderTxId(Provider provider, String providerTxId);
 
     boolean existsByProviderAndProviderTxId(Provider provider, String providerTxId);
+
+    Page<BankTransfer> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    Page<BankTransfer> findByProviderOrderByCreatedAtDesc(Provider provider, Pageable pageable);
+
+    Page<BankTransfer> findByMatchStatusOrderByCreatedAtDesc(MatchStatus matchStatus, Pageable pageable);
+
+    Page<BankTransfer> findByProviderAndMatchStatusOrderByCreatedAtDesc(
+            Provider provider, MatchStatus matchStatus, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from BankTransfer b where b.id = :id")

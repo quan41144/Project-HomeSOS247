@@ -3,8 +3,11 @@ package com.homesos247.payment.web;
 import com.homesos247.common.dto.ApiResponse;
 import com.homesos247.common.dto.PageResponse;
 import com.homesos247.payment.domain.entity.ReconciliationRun;
+import com.homesos247.payment.domain.enums.PaymentTypes.MatchStatus;
+import com.homesos247.payment.domain.enums.PaymentTypes.Provider;
 import com.homesos247.payment.domain.enums.PaymentTypes.TriggerSource;
 import com.homesos247.payment.domain.enums.PaymentTypes.UnmatchedStatus;
+import com.homesos247.payment.dto.PaymentDtos.BankTransferResponse;
 import com.homesos247.payment.dto.PaymentDtos.ChargeResponse;
 import com.homesos247.payment.dto.PaymentDtos.OutboxEventResponse;
 import com.homesos247.payment.dto.PaymentDtos.PaymentResponse;
@@ -12,6 +15,8 @@ import com.homesos247.payment.dto.PaymentDtos.ReconciliationResponse;
 import com.homesos247.payment.dto.PaymentDtos.ResolveUnmatchedRequest;
 import com.homesos247.payment.dto.PaymentDtos.UnmatchedTransferResponse;
 import com.homesos247.payment.dto.PaymentDtos.WalletPayRequest;
+import com.homesos247.payment.dto.PaymentDtos.WebhookEventResponse;
+import com.homesos247.payment.service.AdminAuditService;
 import com.homesos247.payment.service.IdempotencyService.IdempotentResult;
 import com.homesos247.payment.service.OutboxService;
 import com.homesos247.payment.service.PaymentService;
@@ -43,17 +48,20 @@ public class PaymentController {
     private final UnmatchedService unmatchedService;
     private final ReconciliationService reconciliationService;
     private final OutboxService outboxService;
+    private final AdminAuditService adminAuditService;
 
     public PaymentController(
             PaymentService paymentService,
             UnmatchedService unmatchedService,
             ReconciliationService reconciliationService,
-            OutboxService outboxService
+            OutboxService outboxService,
+            AdminAuditService adminAuditService
     ) {
         this.paymentService = paymentService;
         this.unmatchedService = unmatchedService;
         this.reconciliationService = reconciliationService;
         this.outboxService = outboxService;
+        this.adminAuditService = adminAuditService;
     }
 
     @GetMapping("/ping")
@@ -152,5 +160,39 @@ public class PaymentController {
     @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Map<String, Integer>> publishOutbox() {
         return ApiResponse.ok("Đã phát sự kiện outbox", Map.of("published", outboxService.publishPending()));
+    }
+
+    @GetMapping("/admin/bank-transfers")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<PageResponse<BankTransferResponse>> listBankTransfers(
+            @RequestParam(required = false) Provider provider,
+            @RequestParam(required = false) MatchStatus matchStatus,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return ApiResponse.ok("OK", adminAuditService.listBankTransfers(provider, matchStatus, page, size));
+    }
+
+    @GetMapping("/admin/bank-transfers/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<BankTransferResponse> getBankTransfer(@PathVariable UUID id) {
+        return ApiResponse.ok("OK", adminAuditService.getBankTransfer(id));
+    }
+
+    @GetMapping("/admin/webhook-events")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<PageResponse<WebhookEventResponse>> listWebhookEvents(
+            @RequestParam(required = false) Provider provider,
+            @RequestParam(required = false) String providerTxId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return ApiResponse.ok("OK", adminAuditService.listWebhookEvents(provider, providerTxId, page, size));
+    }
+
+    @GetMapping("/admin/webhook-events/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<WebhookEventResponse> getWebhookEvent(@PathVariable UUID id) {
+        return ApiResponse.ok("OK", adminAuditService.getWebhookEvent(id));
     }
 }

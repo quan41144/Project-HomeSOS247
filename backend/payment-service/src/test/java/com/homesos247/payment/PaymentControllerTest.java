@@ -31,7 +31,8 @@ class PaymentControllerTest {
                 mock(PaymentService.class),
                 mock(UnmatchedService.class),
                 mock(ReconciliationService.class),
-                mock(OutboxService.class)
+                mock(OutboxService.class),
+                mock(com.homesos247.payment.service.AdminAuditService.class)
         );
         InternalPaymentController internalController = new InternalPaymentController(
                 mock(PaymentService.class),
