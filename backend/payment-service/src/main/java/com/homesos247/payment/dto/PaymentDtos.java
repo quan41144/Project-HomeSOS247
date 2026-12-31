@@ -314,4 +314,35 @@ public final class PaymentDtos {
             Instant publishedAt
     ) {
     }
+
+    public record BankTransferResponse(
+            UUID id,
+            String provider,
+            String providerTxId,
+            String transferType,
+            long amount,
+            String content,
+            String accountNumber,
+            Instant transferTime,
+            String matchStatus,
+            UUID matchedVietqrCodeId,
+            UUID matchedPaymentId,
+            Instant processedAt,
+            Instant createdAt,
+            String rawPayload
+    ) {
+    }
+
+    public record WebhookEventResponse(
+            UUID id,
+            String provider,
+            String eventKey,
+            String providerTxId,
+            String eventType,
+            boolean signatureValid,
+            UUID bankTransferId,
+            Instant receivedAt,
+            String rawPayload
+    ) {
+    }
 }

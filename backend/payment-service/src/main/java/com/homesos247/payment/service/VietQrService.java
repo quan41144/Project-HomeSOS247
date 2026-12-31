@@ -43,6 +43,7 @@ public class VietQrService {
     private final VietQrPaymentCodeRepository codeRepository;
     private final PaymentRepository paymentRepository;
     private final IdempotencyService idempotencyService;
+    private final VietQrRateLimiter rateLimiter;
     private final PaymentProperties properties;
     private final Clock clock;
     private final MeterRegistry meterRegistry;
@@ -51,6 +52,7 @@ public class VietQrService {
             VietQrPaymentCodeRepository codeRepository,
             PaymentRepository paymentRepository,
             IdempotencyService idempotencyService,
+            VietQrRateLimiter rateLimiter,
             PaymentProperties properties,
             Clock clock,
             MeterRegistry meterRegistry
@@ -58,6 +60,7 @@ public class VietQrService {
         this.codeRepository = codeRepository;
         this.paymentRepository = paymentRepository;
         this.idempotencyService = idempotencyService;
+        this.rateLimiter = rateLimiter;
         this.properties = properties;
         this.clock = clock;
         this.meterRegistry = meterRegistry;
@@ -75,7 +78,7 @@ public class VietQrService {
                 Map.of("userId", userId.toString(), "request", request),
                 VietQrResponse.class,
                 () -> createQr(userId, request.purpose(), request.amount(), request.orderId(),
-                        request.orderType(), request.targetOrderId(), paymentKey)
+                        request.orderType(), request.targetOrderId(), paymentKey, true)
         );
     }
 
@@ -87,7 +90,7 @@ public class VietQrService {
             long amount,
             String paymentKey
     ) {
-        return createQr(userId, PaymentPurpose.ORDER_PAYMENT, amount, orderId, orderType, null, paymentKey);
+        return createQr(userId, PaymentPurpose.ORDER_PAYMENT, amount, orderId, orderType, null, paymentKey, false);
     }
 
     private VietQrResponse createQr(
@@ -97,8 +100,12 @@ public class VietQrService {
             UUID orderId,
             OrderType orderType,
             UUID targetOrderId,
-            String paymentKey
+            String paymentKey,
+            boolean enforceRateLimit
     ) {
+        if (enforceRateLimit) {
+            rateLimiter.check(userId);
+        }
         Instant now = clock.instant();
         Payment payment = new Payment();
         payment.setUserId(userId);
@@ -128,6 +135,8 @@ public class VietQrService {
         code.setCreatedAt(now);
         code = codeRepository.saveAndFlush(code);
         meterRegistry.counter("payment_vietqr_generated_total", "purpose", purpose.name()).increment();
+        log.info("Tạo mã VietQR paymentCode={} paymentId={} userId={} purpose={} amount={} expiresAt={}",
+                code.getPaymentCode(), payment.getId(), userId, purpose, amount, code.getExpiresAt());
         return toResponse(code);
     }
 

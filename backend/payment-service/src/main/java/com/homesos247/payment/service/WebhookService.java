@@ -167,6 +167,8 @@ public class WebhookService {
                 w.provider().name(), w.eventKey(), w.providerTxId(), w.eventType(), rawBody, now);
         if (eventInserted == 0) {
             meterRegistry.counter("payment_webhook_duplicate_total", "provider", w.provider().name()).increment();
+            log.info("Webhook duplicate event provider={} providerTxId={} eventKey={} status=DUPLICATE_EVENT",
+                    w.provider(), w.providerTxId(), w.eventKey());
             return new WebhookResponse(true, true, "DUPLICATE_EVENT", "DUPLICATE",
                     "Sự kiện webhook đã được ghi nhận trước đó", null, null, null);
         }
@@ -179,6 +181,11 @@ public class WebhookService {
                     .findByProviderAndProviderTxId(w.provider(), w.providerTxId()).orElse(null);
             linkWebhookEvent(w, existing == null ? null : existing.getId());
             meterRegistry.counter("payment_webhook_duplicate_total", "provider", w.provider().name()).increment();
+            log.info("Webhook duplicate provider_tx_id provider={} providerTxId={} bankTransferId={} paymentId={} matchStatus={}",
+                    w.provider(), w.providerTxId(),
+                    existing == null ? null : existing.getId(),
+                    existing == null ? null : existing.getMatchedPaymentId(),
+                    existing == null ? "UNKNOWN" : existing.getMatchStatus());
             return new WebhookResponse(true, true, "DUPLICATE", existing == null ? "DUPLICATE" : existing.getMatchStatus().name(),
                     "Giao dịch đã được xử lý trước đó (chống trùng provider_tx_id)",
                     existing == null ? null : existing.getId(),
@@ -194,6 +201,8 @@ public class WebhookService {
         if (w.transferType() == TransferType.OUT) {
             transfer.setProcessedAt(now);
             bankTransferRepository.save(transfer);
+            log.info("Bỏ qua webhook tiền ra provider={} providerTxId={} bankTransferId={} amount={}",
+                    w.provider(), w.providerTxId(), transfer.getId(), w.amount());
             return new WebhookResponse(true, false, "IGNORED_OUTGOING", MatchStatus.UNMATCHED.name(),
                     "Bỏ qua giao dịch tiền ra (chỉ xử lý tiền vào)", transfer.getId(), null, "OUTGOING");
         }
@@ -299,8 +308,9 @@ public class WebhookService {
         ));
         meterRegistry.counter("payment_webhook_matched_total",
                 "provider", w.provider().name(), "purpose", code.getPurpose().name()).increment();
-        log.info("Webhook matched provider={} providerTxId={} paymentCode={} paymentId={}",
-                w.provider(), w.providerTxId(), code.getPaymentCode(), payment.getId());
+        log.info("Webhook matched provider={} providerTxId={} paymentCode={} paymentId={} bankTransferId={} purpose={} amount={}",
+                w.provider(), w.providerTxId(), code.getPaymentCode(), payment.getId(),
+                transfer.getId(), code.getPurpose(), w.amount());
         return new WebhookResponse(true, false, "MATCHED", MatchStatus.MATCHED.name(),
                 "Khớp giao dịch thành công", transfer.getId(), payment.getId(), null);
     }
@@ -340,8 +350,8 @@ public class WebhookService {
                 "providerTxId", w.providerTxId()
         ));
         meterRegistry.counter("payment_webhook_late_refund_total", "provider", w.provider().name()).increment();
-        log.warn("Thanh toán trễ -> hoàn real_balance provider={} providerTxId={} paymentCode={} amount={}",
-                w.provider(), w.providerTxId(), code.getPaymentCode(), w.amount());
+        log.warn("Thanh toán trễ -> hoàn real_balance provider={} providerTxId={} paymentCode={} paymentId={} bankTransferId={} amount={}",
+                w.provider(), w.providerTxId(), code.getPaymentCode(), code.getPaymentId(), transfer.getId(), w.amount());
         return new WebhookResponse(true, false, "LATE_REFUND", MatchStatus.LATE_REFUND.name(),
                 "Giao dịch về trễ sau khi mã hết hạn/hủy, đã hoàn vào số dư thật (LATE_PAYMENT_REFUND)",
                 transfer.getId(), code.getPaymentId(), null);
@@ -367,8 +377,8 @@ public class WebhookService {
 
         meterRegistry.counter("payment_webhook_unmatched_total",
                 "provider", transfer.getProvider().name(), "reason", reason.name()).increment();
-        log.warn("Webhook unmatched provider={} providerTxId={} reason={} note={}",
-                transfer.getProvider(), transfer.getProviderTxId(), reason, note);
+        log.warn("Webhook unmatched provider={} providerTxId={} bankTransferId={} reason={} amount={} note={}",
+                transfer.getProvider(), transfer.getProviderTxId(), transfer.getId(), reason, transfer.getAmount(), note);
         return new WebhookResponse(true, false, "UNMATCHED", MatchStatus.UNMATCHED.name(),
                 "Giao dịch chưa khớp, đã ghi nhận để đối soát", transfer.getId(), null, reason.name());
     }

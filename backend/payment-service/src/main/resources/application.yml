@@ -31,6 +31,10 @@ spring:
       pool:
         size: 2
 
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"
+
 management:
   endpoints:
     web:
@@ -49,6 +53,7 @@ app:
   payment:
     vietqr:
       expiry-minutes: 14
+      rate-limit-per-minute: ${PAYMENT_VIETQR_RATE_LIMIT_PER_MINUTE:10}
       bank-code: ${PAYMENT_VIETQR_BANK_CODE:MB}
       account-no: ${PAYMENT_VIETQR_ACCOUNT_NO:0000000000}
       account-name: ${PAYMENT_VIETQR_ACCOUNT_NAME:HOME SOS 247}

@@ -109,28 +109,51 @@ public class WebhookSignatureVerifier {
             throw PaymentException.unauthorized("WEBHOOK_NOT_CONFIGURED",
                     "Chưa cấu hình SEPAY_HMAC_SECRET/SEPAY_API_KEY để xác thực webhook");
         }
+        // SePay Dashboard cho phép xác thực bằng API Key (Authorization: Apikey ...) hoặc chữ ký HMAC
+        // (X-SePay-Signature / X-Signature). Khi cấu hình cả hai, chấp nhận nếu MỘT trong hai hợp lệ.
+        if (hasHmac && isValidSepaySignature(headers, rawBody, hmacSecret)) {
+            return;
+        }
+        if (hasApiKey && isValidSepayApiKey(headers, apiKey)) {
+            return;
+        }
         if (hasHmac) {
-            String signature = headerIgnoreCase(headers, "X-Signature");
+            String signature = sepaySignatureHeader(headers);
             if (signature == null || signature.isBlank()) {
                 throw PaymentException.unauthorized("INVALID_WEBHOOK_SIGNATURE", "Thiếu chữ ký webhook SePay");
             }
-            String normalized = signature.trim().toLowerCase();
-            if (normalized.startsWith("sha256=")) {
-                normalized = normalized.substring("sha256=".length());
-            }
-            String expected = hmacSha256Hex(rawBody, hmacSecret);
-            if (!constantTimeEquals(normalized, expected)) {
-                throw PaymentException.unauthorized("INVALID_WEBHOOK_SIGNATURE", "Chữ ký webhook SePay không hợp lệ");
-            }
-            return;
+            throw PaymentException.unauthorized("INVALID_WEBHOOK_SIGNATURE", "Chữ ký webhook SePay không hợp lệ");
         }
+        throw PaymentException.unauthorized("INVALID_WEBHOOK_SIGNATURE", "API key webhook SePay không hợp lệ");
+    }
+
+    private String sepaySignatureHeader(Map<String, String> headers) {
+        String signature = headerIgnoreCase(headers, "X-SePay-Signature");
+        if (signature == null || signature.isBlank()) {
+            signature = headerIgnoreCase(headers, "X-Signature");
+        }
+        return signature;
+    }
+
+    private boolean isValidSepaySignature(Map<String, String> headers, String rawBody, String hmacSecret) {
+        String signature = sepaySignatureHeader(headers);
+        if (signature == null || signature.isBlank()) {
+            return false;
+        }
+        String normalized = signature.trim().toLowerCase();
+        if (normalized.startsWith("sha256=")) {
+            normalized = normalized.substring("sha256=".length());
+        }
+        String expected = hmacSha256Hex(rawBody, hmacSecret);
+        return constantTimeEquals(normalized, expected);
+    }
+
+    private boolean isValidSepayApiKey(Map<String, String> headers, String apiKey) {
         String auth = headerIgnoreCase(headers, "Authorization");
         String providedKey = auth != null && auth.regionMatches(true, 0, "Apikey ", 0, 7)
                 ? auth.substring(7).trim()
                 : headerIgnoreCase(headers, "X-Api-Key");
-        if (providedKey == null || !constantTimeEquals(providedKey, apiKey)) {
-            throw PaymentException.unauthorized("INVALID_WEBHOOK_SIGNATURE", "API key webhook SePay không hợp lệ");
-        }
+        return providedKey != null && constantTimeEquals(providedKey, apiKey);
     }
 
     @SuppressWarnings("unchecked")

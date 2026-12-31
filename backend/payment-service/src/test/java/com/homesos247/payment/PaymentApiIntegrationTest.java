@@ -4,6 +4,7 @@ import com.homesos247.payment.domain.enums.PaymentTypes.OrderType;
 import com.homesos247.payment.domain.enums.PaymentTypes.PaymentMethod;
 import com.homesos247.payment.domain.enums.PaymentTypes.PaymentPurpose;
 import com.homesos247.payment.dto.PaymentDtos.GenerateVietQrRequest;
+import com.homesos247.payment.dto.PaymentDtos.SimulateWebhookRequest;
 import com.homesos247.payment.dto.PaymentDtos.VietQrResponse;
 import com.homesos247.payment.service.WebhookSignatureVerifier;
 import org.junit.jupiter.api.Test;
@@ -257,5 +258,114 @@ class PaymentApiIntegrationTest extends PaymentIntegrationTestBase {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("INSUFFICIENT_BALANCE"))
                 .andExpect(jsonPath("$.data.missingAmount").value(3000));
+    }
+
+    @Test
+    void vietQrGenerateIsRateLimitedPerUser() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String genBody = objectMapper.writeValueAsString(Map.of(
+                "purpose", "WALLET_TOPUP",
+                "amount", 5_000
+        ));
+        // application-test.yml đặt rate-limit-per-minute=5
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(post("/api/v1/vietqr/generate")
+                            .header("X-Internal-Token", INTERNAL_TOKEN)
+                            .header("X-User-Id", userId.toString())
+                            .header("X-User-Role", "CUSTOMER")
+                            .header("Idempotency-Key", "vqr-rate-" + i)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(genBody))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(post("/api/v1/vietqr/generate")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", userId.toString())
+                        .header("X-User-Role", "CUSTOMER")
+                        .header("Idempotency-Key", "vqr-rate-6")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(genBody))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.errorCode").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.data.retryAfterSeconds").isNumber());
+
+        // User khác vẫn tạo được bình thường
+        mockMvc.perform(post("/api/v1/vietqr/generate")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Role", "CUSTOMER")
+                        .header("Idempotency-Key", "vqr-other-user")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(genBody))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void adminCanReadBankTransfersAndWebhookEventsWithFilters() throws Exception {
+        UUID userId = UUID.randomUUID();
+        VietQrResponse qr = vietQrService.generate(
+                userId,
+                new GenerateVietQrRequest(PaymentPurpose.WALLET_TOPUP, 5_000, null, null, null),
+                "qr-admin-audit"
+        ).value();
+        webhookService.simulate(new SimulateWebhookRequest(
+                "SEPAY", "SP-ADMIN-AUDIT-1", 5_000, "CK " + qr.paymentCode(),
+                "0123456789", "in", Instant.now(), null));
+
+        // CUSTOMER bị 403
+        mockMvc.perform(get("/api/v1/payments/admin/bank-transfers")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", userId.toString())
+                        .header("X-User-Role", "CUSTOMER"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/payments/admin/webhook-events")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", userId.toString())
+                        .header("X-User-Role", "CUSTOMER"))
+                .andExpect(status().isForbidden());
+
+        // ADMIN lọc bank_transfers theo provider + matchStatus
+        String listJson = mockMvc.perform(get("/api/v1/payments/admin/bank-transfers")
+                        .param("provider", "SEPAY")
+                        .param("matchStatus", "MATCHED")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", ADMIN_ID.toString())
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].providerTxId").value("SP-ADMIN-AUDIT-1"))
+                .andExpect(jsonPath("$.data.content[0].rawPayload").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        String transferId = objectMapper.readTree(listJson).path("data").path("content").get(0).path("id").asText();
+
+        // Chi tiết bank_transfer có rawPayload
+        mockMvc.perform(get("/api/v1/payments/admin/bank-transfers/{id}", transferId)
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", ADMIN_ID.toString())
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rawPayload").isString());
+
+        // ADMIN lọc webhook_events theo provider + providerTxId
+        String eventsJson = mockMvc.perform(get("/api/v1/payments/admin/webhook-events")
+                        .param("provider", "SEPAY")
+                        .param("providerTxId", "SP-ADMIN-AUDIT-1")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", ADMIN_ID.toString())
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].providerTxId").value("SP-ADMIN-AUDIT-1"))
+                .andExpect(jsonPath("$.data.content[0].signatureValid").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String eventId = objectMapper.readTree(eventsJson).path("data").path("content").get(0).path("id").asText();
+
+        mockMvc.perform(get("/api/v1/payments/admin/webhook-events/{id}", eventId)
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .header("X-User-Id", ADMIN_ID.toString())
+                        .header("X-User-Role", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rawPayload").isString());
     }
 }
